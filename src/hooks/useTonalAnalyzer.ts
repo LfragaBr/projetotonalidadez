@@ -277,8 +277,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const source = context.createMediaStreamSource(stream);
       const highpass = context.createBiquadFilter();
       highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
-      const notch60 = context.createBiquadFilter(); notch60.type = "notch"; notch60.frequency.value = 60; notch60.Q.value = 12;
-      const notch120 = context.createBiquadFilter(); notch120.type = "notch"; notch120.frequency.value = 120; notch120.Q.value = 12;
       const lowpass = context.createBiquadFilter();
       lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
@@ -317,7 +315,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
         throw new Error("Este elemento de áudio já está conectado a outro AudioContext. Recarregue o elemento antes de reconectar.");
       }
       const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
       const lowpass = context.createBiquadFilter();
       lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
@@ -348,7 +346,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const context = await ensureContext();
       const source = context.createMediaStreamSource(stream);
       const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
       const lowpass = context.createBiquadFilter();
       lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
