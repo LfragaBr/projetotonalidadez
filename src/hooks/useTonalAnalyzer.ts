@@ -75,7 +75,11 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const gainRef = useRef<GainNode | null>(null);
   const frameRef = useRef<number | null>(null);
   const lastFrameRef = useRef(0);
-  const lastAnalysisFrameRef = useRef(0);\n  const accumulatedActiveMsRef = useRef(0);\n  const lastFrameTimeRef = useRef(0);\n  const autoFinalizeTriggeredRef = useRef(false);\n  const finalizeCallbackRef = useRef<() => void>(() => undefined);
+  const lastAnalysisFrameRef = useRef(0);
+  const accumulatedActiveMsRef = useRef(0);
+  const lastFrameTimeRef = useRef(0);
+  const autoFinalizeTriggeredRef = useRef(false);
+  const finalizeCallbackRef = useRef<() => void>(() => undefined);
   const candidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
   const previousKeyRef = useRef<KeyDetectionResult | null>(null);
   const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
@@ -372,7 +376,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     lockedKeyRef.current = null;
     engineRef.current?.reset();
     setCalibrationPhase("listening");
-    lastAnalysisFrameRef.current = 0;\n    accumulatedActiveMsRef.current = 0;\n    lastFrameTimeRef.current = 0;\n    autoFinalizeTriggeredRef.current = false;
+    lastAnalysisFrameRef.current = 0;
+    accumulatedActiveMsRef.current = 0;
+    lastFrameTimeRef.current = 0;
+    autoFinalizeTriggeredRef.current = false;
     setCurrentKey(null);
     setSignalGated(false);
     setTuner(null);
