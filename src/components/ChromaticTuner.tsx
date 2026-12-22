@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { AudioInputDevice, TunerData } from "@/types/music";
 import TunerModal from "@/components/TunerModal";
 
@@ -15,6 +15,7 @@ type Props = {
 
 export default function ChromaticTuner({ tuner, running, devices, selectedDeviceId, onSelectDevice, onStart, noiseGateDb }: Props) {
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return <>
     <section className="rounded-3xl border border-[#1f2937] bg-[#111827] p-5 shadow-lg">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -25,8 +26,8 @@ export default function ChromaticTuner({ tuner, running, devices, selectedDevice
         </div>
         <span className={"rounded-full px-3 py-1 text-[10px] font-bold " + (running ? "bg-emerald-400/10 text-emerald-300" : "bg-slate-700/50 text-slate-400")}>{running ? "ÁUDIO ATIVO" : "EM ESPERA"}</span>
       </div>
-      <button onClick={() => setOpen(true)} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-emerald-300">Abrir Afinador Profissional</button>
+      <button onClick={() => setOpen(true)} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-emerald-300">Afinador Cromático · Abrir Afinador Profissional</button>
     </section>
-    <TunerModal open={open} onClose={() => setOpen(false)} tuner={tuner} running={running} devices={devices} selectedDeviceId={selectedDeviceId} onSelectDevice={onSelectDevice} onStart={onStart} noiseGateDb={noiseGateDb}/>
+    <TunerModal open={open} onClose={close} tuner={tuner} running={running} devices={devices} selectedDeviceId={selectedDeviceId} onSelectDevice={onSelectDevice} onStart={onStart} noiseGateDb={noiseGateDb}/>
   </>;
 }
