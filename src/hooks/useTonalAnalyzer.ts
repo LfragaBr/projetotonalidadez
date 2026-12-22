@@ -276,7 +276,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const context = await ensureContext();
       const source = context.createMediaStreamSource(stream);
       const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
       const notch60 = context.createBiquadFilter(); notch60.type = "notch"; notch60.frequency.value = 60; notch60.Q.value = 12;
       const notch120 = context.createBiquadFilter(); notch120.type = "notch"; notch120.frequency.value = 120; notch120.Q.value = 12;
       const lowpass = context.createBiquadFilter();
@@ -289,9 +289,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       source.channelCount = 2; source.channelCountMode = "max";
       analyser.channelCount = 1; analyser.channelCountMode = "explicit";
       source.connect(highpass);
-      highpass.connect(notch60);
-      notch60.connect(notch120);
-      notch120.connect(lowpass);
+      highpass.connect(lowpass);
       lowpass.connect(gain);
       gain.connect(analyser);
       sourceRef.current = source;
