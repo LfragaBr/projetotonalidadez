@@ -103,9 +103,7 @@ export function generateHarmonicField(
   mode: MusicalMode = "major",
   notation: NotationSystem = "american"
 ): HarmonicField {
-  const normalizedTonic = Note.pitchClass(normalizeNote(tonic));
-  if (!normalizedTonic) throw new RangeError(`Nota musical inválida: ${tonic}`);
-  const keyData = mode === "major" ? Key.majorKey(normalizedTonic) : Key.minorKey(normalizedTonic);
+  const normalizedTonic = pitchClassToNote(noteToPitchClass(tonic));
   const scaleName = mode === "major" ? "major" : mode === "naturalMinor" ? "natural minor" : "harmonic minor";
   const tonalScale = Scale.get(`${normalizedTonic} ${scaleName}`);
   const triads = mode === "major"
