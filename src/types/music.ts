@@ -64,12 +64,16 @@ export interface AudioLevelData {
   db: number;
 }
 
+export interface AudioInputDevice { deviceId: string; label: string; }
+
 export interface TonalAnalyzerState {
   isRunning: boolean;
   isLocked: boolean;
   listeningMode: ListeningMode;
   stabilizerPreset: StabilizerPreset;
   microphoneGain: number;
+  audioInputDevices: AudioInputDevice[];
+  selectedAudioInputId: string;
   currentKey: KeyDetectionResult | null;
   tuner: TunerData | null;
   levels: AudioLevelData;
