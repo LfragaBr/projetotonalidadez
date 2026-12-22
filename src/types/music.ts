@@ -73,6 +73,7 @@ export interface TonalAnalyzerState {
   stabilizerPreset: StabilizerPreset;
   microphoneGain: number;
   noiseGateDb: number;
+  signalGated: boolean;
   audioInputDevices: AudioInputDevice[];
   selectedAudioInputId: string;
   currentKey: KeyDetectionResult | null;
