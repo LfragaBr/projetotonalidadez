@@ -161,6 +161,7 @@ export default function AudioSourcePanel(p: Props) {
     setSrc("");
     p.onStop();
     setYoutubeId(id);
+    isYouTubeRef.current = true;
     setPlayerReady(false);
     setAudioConnected(false);
     setBusy(true);
