@@ -75,6 +75,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
   const historyRef = useRef<Array<{ key: string; at: number }>>([]);
   const callbackRef = useRef(onModulation);
+  const modeRef = useRef(listeningMode);
+  const presetRef = useRef(stabilizerPreset);
+  const lockedRef = useRef(isLocked);
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
   const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
@@ -89,6 +92,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [error, setError] = useState<string | null>(null);
 
   callbackRef.current = onModulation;
+  modeRef.current = listeningMode;
+  presetRef.current = stabilizerPreset;
+  lockedRef.current = isLocked;
 
   const ensureContext = useCallback(async (): Promise<AudioContext> => {
     if (typeof window === "undefined") throw new Error("A captura de áudio só está disponível no navegador.");
@@ -124,7 +130,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       lastFrameRef.current = time;
       analyser.getFloatTimeDomainData(buffer);
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
-      engine.mode = toEngineMode(listeningMode);
+      engine.mode = toEngineMode(modeRef.current);
       const analysis = engine.analyze(buffer, context.sampleRate);
       const mapped = mapAnalysis(analysis);
       setLevels({ rms: analysis.rms, db: analysis.db });
@@ -133,12 +139,12 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const candidate = mapped.key;
       if (!candidate || candidate.confidence < MIN_MODULATION_CONFIDENCE) return;
       const id = keyIdentity(candidate);
-      if (isLocked) {
+      if (lockedRef.current) {
         if (lockedKeyRef.current) setCurrentKey(lockedKeyRef.current);
         return;
       }
       const now = Date.now();
-      const history = historyRef.current.filter(item => now - item.at <= PRESET_MS[stabilizerPreset]);
+      const history = historyRef.current.filter(item => now - item.at <= PRESET_MS[presetRef.current]);
       history.push({ key: id ?? "", at: now });
       historyRef.current = history;
       const counts = new Map<string, number>();
@@ -167,7 +173,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     setSourceType(type);
     setIsRunning(true);
     setError(null);
-  }, [isLocked, listeningMode, stabilizerPreset, targetFps]);
+  }, [targetFps]);
 
   const startMicrophone = useCallback(async (): Promise<void> => {
     stop();
