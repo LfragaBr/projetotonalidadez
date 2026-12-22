@@ -137,10 +137,11 @@ export class TonalidadezAudioEngine {
     const samples = this.mode === "vocal" && vocalSamples ? vocalSamples : input;
     const rms = Math.sqrt(input.reduce((sum, value) => sum + value * value, 0) / Math.max(1, input.length));
     const instrumentalChroma = calculateChroma(input, sampleRate);
-    const chroma = this.mode === "hybrid" && vocalSamples
-      ? instrumentalChroma.map((value, index) => (value + calculateChroma(vocalSamples, sampleRate)[index]) / 2)
-      : this.mode === "vocal" && vocalSamples
-        ? calculateChroma(vocalSamples, sampleRate)
+    const vocalChroma = vocalSamples ? calculateChroma(vocalSamples, sampleRate) : null;
+    const chroma = this.mode === "hybrid" && vocalChroma
+      ? instrumentalChroma.map((value, index) => (value + vocalChroma[index]) / 2)
+      : this.mode === "vocal" && vocalChroma
+        ? vocalChroma
         : instrumentalChroma;
     const rawKey = estimateKey(chroma);
     return {
