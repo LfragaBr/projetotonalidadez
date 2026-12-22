@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TonalidadezAudioEngine, type AnalysisMode, type AudioAnalysis } from "@/lib/audioEngine";
+import { ProfessionalPitchDetector } from "@/lib/pitchDetector";
 import type {
   AudioInputDevice,
   AudioSourceType,
@@ -74,6 +75,7 @@ function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; t
 export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAnalyzerController {
   const { targetFps = 24, initialMode = "hybrid", initialPreset = "5s", onModulation } = options;
   const engineRef = useRef<TonalidadezAudioEngine | null>(null);
+  const pitchDetectorRef = useRef<ProfessionalPitchDetector | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceRef = useRef<AudioNode | null>(null);
@@ -188,9 +190,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       setSpectrum(Array.from(frequencyBuffer));
       setCurrentChord(analysis.chord);
       const mapped = mapAnalysis(analysis);
+      const professionalPitch = (pitchDetectorRef.current ??= new ProfessionalPitchDetector()).detect(buffer, context.sampleRate, noiseGateRef.current);
       setLevels({ rms: analysis.rms, db: analysis.db });
       setChroma(analysis.chroma);
-      setTuner(mapped.tuner);
+      setTuner(professionalPitch);
       const candidate = mapped.key;
       if (analysis.phase === "final" && candidate) { setCurrentKey(candidate); return; }
       if (!candidate || candidate.confidence < MIN_MODULATION_CONFIDENCE) return;
@@ -443,6 +446,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     previousKeyRef.current = null;
     lockedKeyRef.current = null;
     engineRef.current?.reset();
+    pitchDetectorRef.current?.reset();
     setCalibrationPhase("listening");
     lastAnalysisFrameRef.current = 0;
     accumulatedActiveMsRef.current = 0;
