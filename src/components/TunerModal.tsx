@@ -12,13 +12,14 @@ const instruments = [
   { name: "Viola Caipira (Cebolão em D)", notes: ["A2","D3","F#3","A3","D4"] },
   { name: "Teclado / Piano (Cromático)", notes: [] }
 ] as const;
+const tuningPresets = [{label:"Padrão (EADGBE)",notes:["E2","A2","D3","G3","B3","E4"]},{label:"Drop D (DADGBE)",notes:["D2","A2","D3","G3","B3","E4"]},{label:"Meio Tom Abaixo (Eb Ab Db Gb Bb Eb)",notes:["Eb2","Ab2","Db3","Gb3","Bb3","Eb4"]},{label:"1 Tom Abaixo",notes:["D2","G2","C3","F3","A3","D4"]}] as const;
 const semis: Record<string, number> = { C:0,"C#":1,Db:1,D:2,"D#":3,Eb:3,E:4,F:5,"F#":6,Gb:6,G:7,"G#":8,Ab:8,A:9,"A#":10,Bb:10,B:11 };
 function midi(note: string) { const m = /^([A-G](?:#|b)?)(-?\d+)$/.exec(note); return m ? 12 * (Number(m[2]) + 1) + (semis[m[1]] ?? 0) : 69; }
 function hz(note: string, a4: number) { return a4 * Math.pow(2, (midi(note) - 69) / 12); }
 type Props = { open:boolean; onClose:()=>void; tuner:TunerData|null; running:boolean; devices:AudioInputDevice[]; selectedDeviceId:string; onSelectDevice:(id:string)=>void; onStart:()=>void; noiseGateDb:number };
 export default function TunerModal(p: Props) {
   const [tab,setTab] = useState(0), [instrument,setInstrument] = useState(0), [tuning,setTuning] = useState(0), [a4,setA4] = useState(440), [precision,setPrecision] = useState(4), [latin,setLatin] = useState(false), [target,setTarget] = useState<number|null>(null), [sound,setSound] = useState(false), [wave,setWave] = useState<OscillatorType>("sine"), [checked,setChecked] = useState<Record<string,boolean>>({});
-  const audio = useRef<AudioContext|null>(null), tuningPresets = [{label:"Padrão (EADGBE)",notes:["E2","A2","D3","G3","B3","E4"]},{label:"Drop D (DADGBE)",notes:["D2","A2","D3","G3","B3","E4"]},{label:"Meio Tom Abaixo (Eb Ab Db Gb Bb Eb)",notes:["Eb2","Ab2","Db3","Gb3","Bb3","Eb4"]},{label:"1 Tom Abaixo",notes:["D2","G2","C3","F3","A3","D4"]}], notes = instrument === 0 ? tuningPresets[tuning].notes : instruments[instrument].notes, note = p.tuner?.note ?? "", parts = /^([A-G](?:#|b)?)(-?\\d+)$/.exec(note), cents = p.tuner ? 1200 * Math.log2(p.tuner.frequency / hz(p.tuner.note, a4)) : 0, good = !!p.tuner && Math.abs(cents) <= precision;
+  const audio = useRef<AudioContext|null>(null), notes = instrument === 0 ? tuningPresets[tuning].notes : instruments[instrument].notes, note = p.tuner?.note ?? "", parts = /^([A-G](?:#|b)?)(-?\\d+)$/.exec(note), cents = p.tuner ? 1200 * Math.log2(p.tuner.frequency / hz(p.tuner.note, a4)) : 0, good = !!p.tuner && Math.abs(cents) <= precision;
   const active = target ?? (p.tuner && notes.length ? notes.reduce((best,n,i) => Math.abs(1200*Math.log2(p.tuner!.frequency/hz(n,a4))) < Math.abs(1200*Math.log2(p.tuner!.frequency/hz(notes[best],a4))) ? i : best,0) : null);
   const names:Record<string,string> = { C:"Dó","C#":"Dó♯",D:"Ré","D#":"Ré♯",E:"Mi",F:"Fá","F#":"Fá♯",G:"Sol","G#":"Sol♯",A:"Lá","A#":"Lá♯",B:"Si" };
   const shown = latin ? (names[parts?.[1] ?? ""] ?? parts?.[1] ?? "—") : (parts?.[1] ?? "—");
