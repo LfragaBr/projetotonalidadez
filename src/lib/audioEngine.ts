@@ -17,6 +17,17 @@ export function calculateChroma(samples:Float32Array,sampleRate:number,fftSize=8
 function scoreKey(chroma:number[],tonicName:string,mode:"major"|"minor"):number{const tonic=NOTE_NAMES.indexOf(tonicName);if(tonic<0)return -1;const profile=mode==="major"?MAJOR_PROFILE:MINOR_PROFILE;return pearson(profile.map((_,i)=>chroma[(i+tonic)%12]),profile)}
 export function estimateKey(chroma:number[]):TonalKey|null{if(chroma.length!==12||chroma.some(v=>!Number.isFinite(v))||chroma.every(v=>v<=0))return null;let best:TonalKey|null=null,second=-Infinity;for(let tonic=0;tonic<12;tonic++)for(const mode of ["major","minor"] as const){const profile=mode==="major"?MAJOR_PROFILE:MINOR_PROFILE,score=pearson(profile.map((_,i)=>chroma[(i+tonic)%12]),profile);if(!best||score>best.score){second=best?.score??-Infinity;best={tonic:NOTE_NAMES[tonic],mode,score,confidence:0}}else if(score>second)second=score}if(!best)return null;best.confidence=Math.max(0,Math.min(1,(best.score-second)/(Math.abs(best.score)+0.05)));return best}
 export function estimateChord(chroma:number[]):string|null{if(chroma.length!==12||chroma.some(v=>!Number.isFinite(v))||Math.max(...chroma)<0.0001)return null;const templates=[{suffix:"",intervals:[0,4,7]},{suffix:"m",intervals:[0,3,7]},{suffix:"dim",intervals:[0,3,6]},{suffix:"aug",intervals:[0,4,8]},{suffix:"7",intervals:[0,4,7,10]},{suffix:"maj7",intervals:[0,4,7,11]},{suffix:"m7",intervals:[0,3,7,10]},{suffix:"m7b5",intervals:[0,3,6,10]}];let best:{name:string;score:number}|null=null;for(let root=0;root<12;root++)for(const t of templates){const tones=t.intervals.map(i=>(root+i)%12),inside=tones.reduce((s,pc)=>s+chroma[pc],0)/tones.length,outside=chroma.reduce((s,v,pc)=>s+(tones.includes(pc)?0:v),0)/12,score=inside-outside*0.55;if(!best||score>best.score)best={name:NOTE_NAMES[root]+t.suffix,score}}return best&&best.score>0.015?best.name:null}
+function hpsFundamental(samples:Float32Array,sampleRate:number,minHz:number,maxHz:number):number|null{
+ const size=2**Math.floor(Math.log2(samples.length));if(size<512)return null;
+ const real=Array(size).fill(0),imag=Array(size).fill(0);
+ for(let i=0;i<size;i++)real[i]=samples[i]*(0.5-0.5*Math.cos(2*Math.PI*i/Math.max(1,size-1)));
+ fft(real,imag);const spectrum=Array.from({length:size/2},(_,i)=>Math.hypot(real[i],imag[i]));
+ const minBin=Math.max(1,Math.ceil(minHz*size/sampleRate)),maxBin=Math.min(size/2-1,Math.floor(maxHz*size/sampleRate));
+ let bestBin=-1,bestScore=-Infinity;
+ for(let bin=minBin;bin<=maxBin;bin++){let score=0;for(let harmonic=1;harmonic<=4;harmonic++){const index=bin*harmonic;if(index>=spectrum.length)break;score+=Math.log(Math.max(1e-12,spectrum[index]))}if(score>bestScore){bestScore=score;bestBin=bin}}
+ if(bestBin<0)return null;const a=Math.log(Math.max(1e-12,spectrum[bestBin-1])),b=Math.log(Math.max(1e-12,spectrum[bestBin])),d=Math.log(Math.max(1e-12,spectrum[bestBin+1])),den=a-2*b+d,delta=Math.abs(den)>1e-12?Math.max(-0.5,Math.min(0.5,0.5*(a-d)/den)):0;
+ return (bestBin+delta)*sampleRate/size;
+}
 export function detectPitch(samples:Float32Array,sampleRate:number,minHz=55,maxHz=1200):PitchResult|null{
  const size=samples.length;if(size<512||!Number.isFinite(sampleRate)||sampleRate<=0)return null;
  let energy=0;for(let i=0;i<size;i++)energy+=samples[i]*samples[i];const rms2=energy/size;if(!Number.isFinite(rms2)||rms2<1e-7)return null;
