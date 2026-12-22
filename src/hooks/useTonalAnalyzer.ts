@@ -242,14 +242,21 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       streamRef.current = stream;
       const context = await ensureContext();
       const source = context.createMediaStreamSource(stream);
+      const highpass = context.createBiquadFilter();
+      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      const lowpass = context.createBiquadFilter();
+      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
       const analyser = context.createAnalyser();
       analyser.fftSize = 4096;
       analyser.smoothingTimeConstant = 0;
       gain.gain.value = microphoneGain;
-      source.connect(gain);
+      source.connect(highpass);
+      highpass.connect(lowpass);
+      lowpass.connect(gain);
       gain.connect(analyser);
       sourceRef.current = source;
+      highpassRef.current = highpass; lowpassRef.current = lowpass;
       gainRef.current = gain;
       analyserRef.current = analyser;
       startAnalysisLoop("microphone");
@@ -272,15 +279,22 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       } else if (source.context !== context) {
         throw new Error("Este elemento de áudio já está conectado a outro AudioContext. Recarregue o elemento antes de reconectar.");
       }
+      const highpass = context.createBiquadFilter();
+      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      const lowpass = context.createBiquadFilter();
+      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
       const analyser = context.createAnalyser();
       analyser.fftSize = 4096;
       analyser.smoothingTimeConstant = 0;
       gain.gain.value = microphoneGain;
-      source.connect(gain);
+      source.connect(highpass);
+      highpass.connect(lowpass);
+      lowpass.connect(gain);
       gain.connect(analyser);
       analyser.connect(context.destination);
       sourceRef.current = source;
+      highpassRef.current = highpass; lowpassRef.current = lowpass;
       gainRef.current = gain;
       analyserRef.current = analyser;
       startAnalysisLoop(type);
