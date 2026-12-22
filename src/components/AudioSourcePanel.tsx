@@ -276,7 +276,7 @@ export default function AudioSourcePanel(p: Props) {
     {tab === "url" && <div className="space-y-3">
       <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Link do YouTube ou URL direta de áudio</label>
       <input value={url} onChange={e => setUrl(e.target.value)} placeholder="Cole a URL do YouTube, ID ou link .mp3/.wav..." className="w-full rounded-xl border border-white/10 bg-[#0b1220] p-3 text-sm" />
-      <button disabled={busy || !url.trim()} onClick={() => void loadUrl()} className="w-full rounded-xl bg-violet-400 py-3 font-bold text-slate-950 disabled:opacity-50">{busy ? "Conectando..." : "Carregar e Analisar YouTube / Áudio"}</button>
+      <button disabled={busy || !url.trim()} onClick={() => void loadUrl()} className="w-full rounded-xl bg-violet-400 py-3 font-bold text-slate-950 disabled:opacity-50">{busy ? "Conectando..." : extractYouTubeVideoId(url) ? "Carregar e Analisar YouTube" : "Carregar áudio direto"}</button>
       {youtubeId && <div className="space-y-3 rounded-2xl border border-emerald-400/20 bg-black/20 p-4">
         <div className="flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-wider text-emerald-300">Player conectado · vídeo oculto</span><button onClick={() => { destroyYouTube(); p.onStop(); setNotice("Player desconectado."); }} className="text-xs text-slate-400">Desconectar</button></div>
         <div className="flex items-center gap-3"><button onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
