@@ -1,15 +1,296 @@
 "use client";
-import {useRef,useState} from "react";
-import type {AudioInputDevice,ListeningMode} from "@/types/music";
-type Props={running:boolean;error:string|null;gain:number;noiseGateDb:number;onNoiseGate:(db:number)=>void;mode:ListeningMode;devices:AudioInputDevice[];selectedDeviceId:string;onSelectDevice:(id:string)=>void;onRefreshDevices:()=>void;onStart:()=>void;onStop:()=>void;onGain:(n:number)=>void;onMode:(m:ListeningMode)=>void;onConnect:(el:HTMLAudioElement,type:"url"|"file")=>void};
-export default function AudioSourcePanel(p:Props){
- const [tab,setTab]=useState<"mic"|"url"|"file">("mic");const [url,setUrl]=useState("");const [src,setSrc]=useState("");const audio=useRef<HTMLAudioElement>(null);const fileInput=useRef<HTMLInputElement>(null);const [notice,setNotice]=useState("");
- async function loadUrl(){try{const response=await fetch("/api/extract-audio",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});const data=await response.json();if(!response.ok)throw new Error(data.error??data.message??"Não foi possível carregar o link.");setSrc(data.streamUrl);setNotice("Link preparado. Pressione play para iniciar a análise.");}catch(e){setNotice(e instanceof Error?e.message:"Falha ao processar URL.");}}
- async function captureTab(){try{const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});stream.getVideoTracks().forEach(t=>t.stop());if(!stream.getAudioTracks().length)throw new Error("O navegador não compartilhou o áudio. Marque “Compartilhar áudio da guia”.");const el=audio.current??new Audio();el.srcObject=stream;await el.play();p.onConnect(el,"url");setNotice("Áudio da guia capturado. Mantenha esta guia ativa.");}catch(e){setNotice(e instanceof Error?e.message:"Captura de guia indisponível.");}}
- return <section className="rounded-3xl border border-white/10 bg-[#101827] p-5"><div className="mb-4 flex flex-wrap gap-2">{([["mic","Microfone"],["url","Link / YouTube"],["file","Arquivo local"]] as const).map(([id,name])=><button key={id} onClick={()=>setTab(id)} className={`rounded-xl px-3 py-2 text-sm ${tab===id?"bg-violet-400 font-bold text-slate-950":"bg-white/5 text-slate-300"}`}>{name}</button>)}</div>
- {tab==="mic"&&<div className="space-y-4"><label className="block text-sm text-slate-300">Dispositivo de entrada (Microfone / Interface USB)<div className="mt-2 flex gap-2"><select className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b1220] p-3" value={p.selectedDeviceId} onChange={e=>p.onSelectDevice(e.target.value)}><option value="">Dispositivo padrão do sistema</option>{p.devices.map(device=><option key={device.deviceId} value={device.deviceId}>{device.label}</option>)}</select><button type="button" onClick={p.onRefreshDevices} className="rounded-xl border border-white/15 px-3 text-xs font-bold text-emerald-300">Atualizar</button></div></label><button onClick={p.running?p.onStop:p.onStart} className={`w-full rounded-xl py-3 font-bold ${p.running?"bg-rose-500/15 text-rose-300":"bg-emerald-300 text-slate-950"}`}>{p.running?"Parar captura":"Iniciar microfone ao vivo"}</button><label className="block text-sm text-slate-300">Ganho / sensibilidade: {p.gain.toFixed(1)}×<input className="mt-2 w-full accent-emerald-300" type="range" min="0" max="4" step=".1" value={p.gain} onChange={e=>p.onGain(Number(e.target.value))}/></label><label className="block text-sm text-slate-300">Noise Gate: {p.noiseGateDb} dB<input className="mt-2 w-full accent-emerald-300" type="range" min="-60" max="-25" step="1" value={p.noiseGateDb} onChange={e=>p.onNoiseGate(Number(e.target.value))}/></label><label className="block text-sm text-slate-300">Modo auditivo<select className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1220] p-3" value={p.mode} onChange={e=>p.onMode(e.target.value as ListeningMode)}><option value="instrumental">Instrumental</option><option value="vocal">Vocal</option><option value="hybrid">Híbrido</option></select></label></div>}
- {tab==="url"&&<div className="space-y-3"><button onClick={captureTab} className="w-full rounded-2xl bg-emerald-300 px-4 py-5 text-lg font-black text-slate-950 shadow-lg shadow-emerald-950/30">Capturar Áudio de Aba (YouTube / Spotify / Player)</button><div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-5 text-slate-300"><b>1.</b> Selecione a guia do player na janela do navegador.<br/><b>2.</b> Marque “Compartilhar áudio da guia” e confirme. A faixa de vídeo será descartada.</div><div className="pt-2 text-xs font-bold uppercase tracking-wider text-slate-500">Ou cole uma URL direta de áudio</div><input value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://..." className="w-full rounded-xl border border-white/10 bg-[#0b1220] p-3 text-sm" /><button onClick={loadUrl} className="w-full rounded-xl bg-violet-400 py-3 font-bold text-slate-950">Preparar link de áudio</button>{src&&<audio ref={audio} controls crossOrigin="anonymous" src={src} className="w-full" onPlay={e=>p.onConnect(e.currentTarget,"url")}/>}<p className="text-xs leading-5 text-slate-400">YouTube não é extraído pelo proxy. Para analisar uma música do YouTube, use a captura de áudio da guia e habilite “Compartilhar áudio” na janela do navegador.</p></div>}
- {tab==="file"&&<div className="space-y-3"><input ref={fileInput} type="file" accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,audio/*" className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-4 file:py-2 file:text-white" onChange={e=>{const file=e.target.files?.[0];if(!file)return;const objectUrl=URL.createObjectURL(file);setSrc(objectUrl);setTimeout(()=>{if(audio.current)p.onConnect(audio.current,"file");},0);}}/><audio ref={audio} controls src={src.startsWith("blob:")?src:undefined} className="w-full" onPlay={e=>p.onConnect(e.currentTarget,"file")}/></div>}
- {p.error&&<p className="mt-3 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-300">{p.error}</p>}{notice&&<p className="mt-3 text-xs text-slate-400">{notice}</p>}
- </section>
+
+import { useEffect, useRef, useState } from "react";
+import type { AudioInputDevice, ListeningMode } from "@/types/music";
+
+type YouTubePlayer = {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  getPlayerState: () => number;
+  destroy: () => void;
+};
+type YouTubeApi = { Player: new (element: HTMLElement, options: Record<string, unknown>) => YouTubePlayer };
+declare global {
+  interface Window {
+    YT?: YouTubeApi;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+const YT_PLAYING = 1;
+let youtubeApiPromise: Promise<YouTubeApi> | null = null;
+
+export function extractYouTubeVideoId(input: string): string | null {
+  const value = input.trim();
+  if (/^[\w-]{11}$/.test(value)) return value;
+  try {
+    const url = new URL(/^[a-z]+:\/\//i.test(value) ? value : `https://${value}`);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "youtu.be" && host !== "youtube.com" && host !== "m.youtube.com" && host !== "music.youtube.com" && !host.endsWith(".youtube.com")) return null;
+    if (host === "youtu.be") return url.pathname.split("/").filter(Boolean)[0]?.match(/^[\w-]{11}$/)?.[0] ?? null;
+    const queryId = url.searchParams.get("v");
+    if (queryId && /^[\w-]{11}$/.test(queryId)) return queryId;
+    const parts = url.pathname.split("/").filter(Boolean);
+    const marker = parts.findIndex(part => ["shorts", "embed", "live"].includes(part));
+    const pathId = marker >= 0 ? parts[marker + 1] : null;
+    return pathId && /^[\w-]{11}$/.test(pathId) ? pathId : null;
+  } catch { return null; }
+}
+
+function loadYouTubeApi(): Promise<YouTubeApi> {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (youtubeApiPromise) return youtubeApiPromise;
+  youtubeApiPromise = new Promise((resolve, reject) => {
+    const previous = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      previous?.();
+      if (window.YT?.Player) resolve(window.YT);
+      else reject(new Error("A API do YouTube não ficou disponível."));
+    };
+    const existing = document.querySelector<HTMLScriptElement>('script[src="https://www.youtube.com/iframe_api"]');
+    if (!existing) {
+      const script = document.createElement("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.async = true;
+      script.onerror = () => reject(new Error("Não foi possível carregar o player oficial do YouTube."));
+      document.head.appendChild(script);
+    }
+  }).catch(error => {
+    youtubeApiPromise = null;
+    throw error;
+  });
+  return youtubeApiPromise;
+}
+
+type Props = {
+  running: boolean; error: string | null; gain: number; noiseGateDb: number;
+  onNoiseGate: (db: number) => void; mode: ListeningMode;
+  devices: AudioInputDevice[]; selectedDeviceId: string;
+  onSelectDevice: (id: string) => void; onRefreshDevices: () => void;
+  onStart: () => void; onStop: () => void; onGain: (n: number) => void;
+  onMode: (m: ListeningMode) => void;
+  onConnect: (el: HTMLAudioElement, type: "url" | "file") => void;
+  onConnectStream: (stream: MediaStream) => Promise<void>;
+};
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+  return `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${Math.floor(seconds % 60).toString().padStart(2, "0")}`;
+}
+
+export default function AudioSourcePanel(p: Props) {
+  const [tab, setTab] = useState<"mic" | "url" | "file">("mic");
+  const [url, setUrl] = useState("");
+  const [src, setSrc] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [youtubeId, setYoutubeId] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const playerHost = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<YouTubePlayer | null>(null);
+  const displayStreamRef = useRef<MediaStream | null>(null);
+  const isYouTubeRef = useRef(false);
+
+  function destroyYouTube() {
+    isYouTubeRef.current = false;
+    try { playerRef.current?.pauseVideo(); playerRef.current?.destroy(); } catch { /* player may not be ready */ }
+    playerRef.current = null;
+    displayStreamRef.current?.getTracks().forEach(track => track.stop());
+    displayStreamRef.current = null;
+    setYoutubeId(null);
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+  }
+
+  function stopAll() {
+    destroyYouTube();
+    audio.current?.pause();
+    p.onStop();
+  }
+
+  useEffect(() => () => {
+    try { playerRef.current?.destroy(); } catch { /* cleanup */ }
+    displayStreamRef.current?.getTracks().forEach(track => track.stop());
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "url") stopAll();
+    // The source panel owns playback resources and tears them down on source changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  async function captureYouTube() {
+    const id = extractYouTubeVideoId(url);
+    if (!id) {
+      setNotice("Cole uma URL válida do YouTube ou informe o ID de 11 caracteres do vídeo.");
+      return;
+    }
+    destroyYouTube();
+    audio.current?.pause();
+    p.onStop();
+    setBusy(true);
+    setNotice("Autorize o compartilhamento desta guia e marque a opção de compartilhar áudio.");
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Este navegador não oferece captura de áudio da guia. Use Chrome ou Edge atualizado.");
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+        preferCurrentTab: true
+      } as DisplayMediaStreamOptions & { preferCurrentTab: boolean });
+      stream.getVideoTracks().forEach(track => track.stop());
+      if (!stream.getAudioTracks().length) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error("O compartilhamento foi iniciado sem áudio. Tente novamente e marque “Compartilhar áudio da guia”.");
+      }
+      displayStreamRef.current = stream;
+      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+        setNotice("O compartilhamento de áudio foi encerrado. Clique em “Conectar áudio do player” para tentar novamente.");
+        p.onStop();
+        setPlaying(false);
+      }, { once: true });
+      await p.onConnectStream(stream);
+      const api = await loadYouTubeApi();
+      if (!playerHost.current) throw new Error("Não foi possível preparar o player oculto.");
+      setYoutubeId(id);
+      isYouTubeRef.current = true;
+      playerRef.current = new api.Player(playerHost.current, {
+        width: "1", height: "1", videoId: id,
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, origin: window.location.origin },
+        events: {
+          onReady: (event: { target: YouTubePlayer }) => {
+            playerRef.current = event.target;
+            event.target.playVideo();
+            setPlaying(true);
+            setDuration(event.target.getDuration() || 0);
+            setNotice("YouTube conectado. Use os controles abaixo para pausar ou avançar até o trecho desejado.");
+          },
+          onStateChange: (event: { data: number; target: YouTubePlayer }) => {
+            setPlaying(event.data === YT_PLAYING);
+            setCurrentTime(event.target.getCurrentTime() || 0);
+            setDuration(event.target.getDuration() || 0);
+          },
+          onError: () => setNotice("O YouTube não permitiu reproduzir este vídeo. Verifique se ele está disponível para incorporação.")
+        }
+      });
+    } catch (cause) {
+      displayStreamRef.current?.getTracks().forEach(track => track.stop());
+      displayStreamRef.current = null;
+      p.onStop();
+      const denied = cause instanceof DOMException && (cause.name === "NotAllowedError" || cause.name === "PermissionDeniedError");
+      setNotice(denied
+        ? "A janela de compartilhamento foi fechada ou a permissão foi negada. Clique em “Conectar áudio do player” e escolha esta guia com o áudio ativado."
+        : cause instanceof Error ? cause.message : "Não foi possível conectar o áudio do YouTube.");
+    } finally { setBusy(false); }
+  }
+
+  useEffect(() => {
+    if (!youtubeId || !playerRef.current) return;
+    const timer = window.setInterval(() => {
+      const player = playerRef.current;
+      if (!player || !isYouTubeRef.current) return;
+      setCurrentTime(player.getCurrentTime() || 0);
+      const total = player.getDuration() || 0;
+      if (total > 0) setDuration(total);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [youtubeId]);
+
+  async function loadUrl() {
+    const youtubeVideoId = extractYouTubeVideoId(url);
+    if (youtubeVideoId) {
+      await captureYouTube();
+      return;
+    }
+    destroyYouTube();
+    try {
+      const response = await fetch("/api/extract-audio", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? data.message ?? "Não foi possível carregar o link.");
+      setSrc(data.streamUrl);
+      setNotice("Áudio carregado. Pressione reproduzir para iniciar a análise.");
+      setCurrentTime(0);
+      setDuration(0);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "Falha ao processar URL.");
+    }
+  }
+
+  function togglePlayback() {
+    if (isYouTubeRef.current && playerRef.current) {
+      if (playing) playerRef.current.pauseVideo(); else playerRef.current.playVideo();
+      setPlaying(!playing);
+      return;
+    }
+    const element = audio.current;
+    if (!element) return;
+    if (element.paused) {
+      p.onConnect(element, tab === "file" ? "file" : "url");
+      void element.play().catch(() => setNotice("Não foi possível reproduzir o áudio. Verifique o arquivo ou a URL."));
+    } else element.pause();
+  }
+
+  function seek(value: number) {
+    const next = Math.max(0, Math.min(duration || 0, value));
+    if (isYouTubeRef.current && playerRef.current) playerRef.current.seekTo(next, true);
+    else if (audio.current) audio.current.currentTime = next;
+    setCurrentTime(next);
+  }
+
+  return <section className="rounded-3xl border border-white/10 bg-[#101827] p-5">
+    <div className="mb-4 flex flex-wrap gap-2">
+      {([["mic", "Microfone"], ["url", "Link / YouTube"], ["file", "Arquivo local"]] as const).map(([id, name]) =>
+        <button key={id} onClick={() => setTab(id)} className={`rounded-xl px-3 py-2 text-sm ${tab === id ? "bg-violet-400 font-bold text-slate-950" : "bg-white/5 text-slate-300"}`}>{name}</button>)}
+    </div>
+    {tab === "mic" && <div className="space-y-4">
+      <label className="block text-sm text-slate-300">Dispositivo de entrada (Microfone / Interface USB)
+        <div className="mt-2 flex gap-2"><select className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b1220] p-3" value={p.selectedDeviceId} onChange={e => p.onSelectDevice(e.target.value)}><option value="">Dispositivo padrão do sistema</option>{p.devices.map(device => <option key={device.deviceId} value={device.deviceId}>{device.label}</option>)}</select><button type="button" onClick={p.onRefreshDevices} className="rounded-xl border border-white/15 px-3 text-xs font-bold text-emerald-300">Atualizar</button></div>
+      </label>
+      <button onClick={p.running ? stopAll : p.onStart} className={`w-full rounded-xl py-3 font-bold ${p.running ? "bg-rose-500/15 text-rose-300" : "bg-emerald-300 text-slate-950"}`}>{p.running ? "Parar captura" : "Iniciar microfone ao vivo"}</button>
+      <label className="block text-sm text-slate-300">Ganho / sensibilidade: {p.gain.toFixed(1)}×<input className="mt-2 w-full accent-emerald-300" type="range" min="0" max="4" step=".1" value={p.gain} onChange={e => p.onGain(Number(e.target.value))} /></label>
+      <label className="block text-sm text-slate-300">Noise Gate: {p.noiseGateDb} dB<input className="mt-2 w-full accent-emerald-300" type="range" min="-60" max="-25" step="1" value={p.noiseGateDb} onChange={e => p.onNoiseGate(Number(e.target.value))} /></label>
+      <label className="block text-sm text-slate-300">Modo auditivo<select className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1220] p-3" value={p.mode} onChange={e => p.onMode(e.target.value as ListeningMode)}><option value="instrumental">Instrumental</option><option value="vocal">Vocal</option><option value="hybrid">Híbrido</option></select></label>
+    </div>}
+    {tab === "url" && <div className="space-y-3">
+      <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Link do YouTube ou URL direta de áudio</label>
+      <input value={url} onChange={e => setUrl(e.target.value)} placeholder="Cole a URL do YouTube, ID ou link .mp3/.wav..." className="w-full rounded-xl border border-white/10 bg-[#0b1220] p-3 text-sm" />
+      <button disabled={busy || !url.trim()} onClick={() => void loadUrl()} className="w-full rounded-xl bg-violet-400 py-3 font-bold text-slate-950 disabled:opacity-50">{busy ? "Conectando..." : "Carregar e Analisar YouTube / Áudio"}</button>
+      {youtubeId && <div className="space-y-3 rounded-2xl border border-emerald-400/20 bg-black/20 p-4">
+        <div className="flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-wider text-emerald-300">Player conectado · vídeo oculto</span><button onClick={() => { destroyYouTube(); p.onStop(); setNotice("Player desconectado."); }} className="text-xs text-slate-400">Desconectar</button></div>
+        <div className="flex items-center gap-3"><button onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
+        <input aria-label="Progresso do vídeo do YouTube" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
+      </div>}
+      {src && <div className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
+        <audio ref={audio} src={src} preload="metadata" crossOrigin="anonymous" className="hidden" onLoadedMetadata={e => setDuration(e.currentTarget.duration)} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onDurationChange={e => setDuration(e.currentTarget.duration)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+        <div className="flex items-center gap-3"><button onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
+        <input aria-label="Progresso do áudio" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
+      </div>}
+      {!youtubeId && <button onClick={() => void captureYouTube()} disabled={busy || !extractYouTubeVideoId(url)} className="w-full rounded-xl border border-emerald-400/30 py-3 text-sm font-bold text-emerald-300 disabled:opacity-40">Conectar áudio do player</button>}
+      <div ref={playerHost} aria-hidden="true" className="pointer-events-none fixed -left-[10000px] top-0 h-px w-px overflow-hidden opacity-0" />
+      <p className="text-xs leading-5 text-slate-400">No YouTube, selecione esta guia na janela do navegador e habilite “Compartilhar áudio da guia”. O vídeo permanece oculto. Para arquivos diretos, o áudio é carregado pelo proxy e usa a mesma barra de progresso.</p>
+    </div>}
+    {tab === "file" && <div className="space-y-3">
+      <input ref={fileInput} type="file" accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,audio/*" className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-4 file:py-2 file:text-white" onChange={e => {
+        const file = e.target.files?.[0]; if (!file) return;
+        destroyYouTube(); p.onStop();
+        const objectUrl = URL.createObjectURL(file); setSrc(objectUrl); setCurrentTime(0); setDuration(0);
+        window.setTimeout(() => { if (audio.current) p.onConnect(audio.current, "file"); }, 0);
+      }} />
+      {src && <div className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
+        <audio ref={audio} src={src.startsWith("blob:") ? src : undefined} preload="metadata" className="hidden" onLoadedMetadata={e => setDuration(e.currentTarget.duration)} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+        <div className="flex items-center gap-3"><button onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
+        <input aria-label="Progresso do arquivo" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
+      </div>}
+    </div>}
+    {p.error && <p className="mt-3 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-300">{p.error}</p>}
+    {notice && <p role="status" className="mt-3 text-xs leading-5 text-slate-400">{notice}</p>}
+  </section>;
 }
