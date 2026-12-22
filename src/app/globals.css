@@ -1,14 +1,10 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-:root { color-scheme: dark; }
-* { box-sizing: border-box; }
-html, body { min-height: 100%; }
-body {
-  margin: 0;
-  background: #080b14;
-  color: #f4f5fb;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-}
-button { cursor: pointer; }
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{min-height:100%;scroll-behavior:smooth}
+body{margin:0;background:#080b14;color:#f4f5fb;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}
+::selection{background:#6ee7b7;color:#08111b}
