@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TonalidadezAudioEngine, type AnalysisMode, type AudioAnalysis } from "@/lib/audioEngine";
 import type {
+  AudioInputDevice,
   AudioSourceType,
   KeyDetectionResult,
   ListeningMode,
@@ -31,6 +32,8 @@ export interface TonalAnalyzerController extends TonalAnalyzerState {
   setListeningMode: (mode: ListeningMode) => void;
   setStabilizerPreset: (preset: StabilizerPreset) => void;
   setMicrophoneGain: (gain: number) => void;
+  refreshAudioInputDevices: () => Promise<void>;
+  setSelectedAudioInputId: (deviceId: string) => void;
   toggleLockKey: () => void;
   resetHistory: () => void;
 }
@@ -77,6 +80,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
   const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
+  const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
+  const [selectedAudioInputId, setSelectedAudioInputIdState] = useState("");
+  const selectedInputRef = useRef("");
   const [isRunning, setIsRunning] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [currentKey, setCurrentKey] = useState<KeyDetectionResult | null>(null);
@@ -182,10 +188,42 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     setError(null);
   }, [targetFps]);
 
+  const refreshAudioInputDevices = useCallback(async (): Promise<void> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      let devices = await navigator.mediaDevices.enumerateDevices();
+      if (devices.filter(device => device.kind === "audioinput").every(device => !device.label)) {
+        const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        permissionStream.getTracks().forEach(track => track.stop());
+        devices = await navigator.mediaDevices.enumerateDevices();
+      }
+      const inputs = devices.filter(device => device.kind === "audioinput").map((device, index) => ({
+        deviceId: device.deviceId,
+        label: device.label || `Entrada de áudio ${index + 1}`
+      }));
+      setAudioInputDevices(inputs);
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem("tonalidadez-audio-input") ?? "" : "";
+      const preferred = selectedInputRef.current || saved;
+      const next = inputs.some(device => device.deviceId === preferred) ? preferred : (inputs[0]?.deviceId ?? "");
+      selectedInputRef.current = next;
+      setSelectedAudioInputIdState(next);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }, []);
+
+  const setSelectedAudioInputId = useCallback((deviceId: string): void => {
+    selectedInputRef.current = deviceId;
+    setSelectedAudioInputIdState(deviceId);
+    try { localStorage.setItem("tonalidadez-audio-input", deviceId); } catch { /* storage may be unavailable */ }
+  }, []);
+
   const startMicrophone = useCallback(async (): Promise<void> => {
     stop();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const audioConstraints: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+      if (selectedInputRef.current) audioConstraints.deviceId = { exact: selectedInputRef.current };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
       streamRef.current = stream;
       const context = await ensureContext();
       const source = context.createMediaStreamSource(stream);
@@ -234,6 +272,18 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     }
   }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
 
+  useEffect(() => {
+    void refreshAudioInputDevices();
+    const mediaDevices = navigator.mediaDevices;
+    const onDeviceChange = (): void => { void refreshAudioInputDevices(); };
+    mediaDevices?.addEventListener?.("devicechange", onDeviceChange);
+    return () => mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
+  }, [refreshAudioInputDevices]);
+
+  useEffect(() => {
+    if (isRunning && sourceType === "microphone") void startMicrophone();
+  }, [selectedAudioInputId]);
+
   const setListeningMode = useCallback((mode: ListeningMode): void => {
     setListeningModeState(mode);
     if (engineRef.current) engineRef.current.mode = toEngineMode(mode);
@@ -279,7 +329,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, []);
 
   return {
-    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain,
+    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, connectAudioElement, stop, setListeningMode,
     setStabilizerPreset, setMicrophoneGain, toggleLockKey, resetHistory
