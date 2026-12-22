@@ -34,7 +34,7 @@ export class ProfessionalPitchDetector {
     const midi = Note.midi(note);
     if (midi === null) return null;
     const cents = 1200 * Math.log2(smoothed / (440 * Math.pow(2, (midi - 69) / 12)));
-    return { frequency: smoothed, midi, note, cents: Math.max(-50, Math.min(50, cents)), clarity, inEne: Math.abs(cents) <= 4 };
+    return { frequency: smoothed, midi, note, cents: Math.max(-50, Math.min(50, cents)), clarity, inTune: Math.abs(cents) <= 4 };
   }
 }
 
