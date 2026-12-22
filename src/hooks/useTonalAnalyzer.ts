@@ -246,10 +246,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
       const lowpass = context.createBiquadFilter();
       lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
-      const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
-      const lowpass = context.createBiquadFilter();
-      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
       const analyser = context.createAnalyser();
       analyser.fftSize = 4096;
