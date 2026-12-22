@@ -32,6 +32,7 @@ export interface TonalAnalyzerController extends TonalAnalyzerState {
   setListeningMode: (mode: ListeningMode) => void;
   setStabilizerPreset: (preset: StabilizerPreset) => void;
   setMicrophoneGain: (gain: number) => void;
+  setNoiseGateDb: (db: number) => void;
   refreshAudioInputDevices: () => Promise<void>;
   setSelectedAudioInputId: (deviceId: string) => void;
   toggleLockKey: () => void;
@@ -80,6 +81,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
   const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
+  const [noiseGateDb, setNoiseGateDbState] = useState(-45);
+  const noiseGateRef = useRef(-45);
+  const highpassRef = useRef<BiquadFilterNode | null>(null);
+  const lowpassRef = useRef<BiquadFilterNode | null>(null);
   const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputIdState] = useState("");
   const selectedInputRef = useRef("");
@@ -123,8 +128,12 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     streamRef.current = null;
     try { sourceRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
     try { gainRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
+    try { highpassRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
+    try { lowpassRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
     sourceRef.current = null;
     gainRef.current = null;
+    highpassRef.current = null;
+    lowpassRef.current = null;
     analyserRef.current = null;
     setIsRunning(false);
     setSourceType(null);
@@ -144,7 +153,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       analyser.getFloatTimeDomainData(buffer);
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
-      const analysis = engine.analyze(buffer, context.sampleRate);
+      engine.setStabilizerWindow(PRESET_MS[presetRef.current]);
+      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now());
       analyser.getByteFrequencyData(frequencyBuffer);
       setSpectrum(Array.from(frequencyBuffer));
       setCurrentChord(analysis.chord);
@@ -300,7 +310,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     historyRef.current = [];
     candidateRef.current = null;
   }, []);
-  const setMicrophoneGain = useCallback((gain: number): void => {
+  const setNoiseGateDb = useCallback((db: number): void => {\n    const safe = Math.max(-60, Math.min(-25, db));\n    noiseGateRef.current = safe;\n    setNoiseGateDbState(safe);\n  }, []);\n\n  const setMicrophoneGain = useCallback((gain: number): void => {
     const safeGain = Math.max(0, Math.min(4, gain));
     setMicrophoneGainState(safeGain);
     if (gainRef.current && contextRef.current) gainRef.current.gain.setTargetAtTime(safeGain, contextRef.current.currentTime, 0.015);
@@ -336,9 +346,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, []);
 
   return {
-    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, audioInputDevices, selectedAudioInputId,
+    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, connectAudioElement, stop, setListeningMode,
-    setStabilizerPreset, setMicrophoneGain, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
+    setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
   };
 }
