@@ -21,9 +21,6 @@ const LATIN_TO_AMERICAN: Record<string, string> = {
   "FÁ": "F", "FÁ#": "F#", "SOL": "G", "SOL#": "G#", "LÁ": "A",
   "LÁ#": "A#", "SI": "B"
 };
-const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
-const NATURAL_MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
-const HARMONIC_MINOR_STEPS = [0, 2, 3, 5, 7, 8, 11];
 const FIFTHS = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"];
 const SHARP_ORDER = ["F#", "C#", "G#", "D#", "A#", "E#", "B#"];
 const FLAT_ORDER = ["Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Fb"];
