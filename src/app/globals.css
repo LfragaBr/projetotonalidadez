@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  background: #080b14;
+  color: #f4f5fb;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+button { cursor: pointer; }
