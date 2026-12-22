@@ -10,7 +10,7 @@ export class ProfessionalPitchDetector {
   private readonly input = new Float32Array(BUFFER_SIZE);
   private smoothedLogFrequency: number | null = null;
 
-  reset(): void { this.smooothedLogFrequency = null; }
+  reset(): void { this.smoothedLogFrequency = null; }
 
   detect(samples: Float32Array, sampleRate: number, noiseGateDb = -50): TunerData | null {
     if (samples.length < BUFFER_SIZE || !Number.isFinite(sampleRate) || sampleRate <= 0) return null;
