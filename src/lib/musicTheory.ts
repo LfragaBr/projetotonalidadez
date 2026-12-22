@@ -102,6 +102,19 @@ function makeChord(rootPitch: number, degree: number, scale: number[], notation:
   };
 }
 
+
+/** Retorna a tônica maior relativa de uma tônica menor, usando classe de altura 0..11. */
+export function relativeMajorPitchClass(minorRoot: number): number {
+  if (!Number.isInteger(minorRoot)) throw new RangeError("A tônica deve ser uma classe de altura inteira.");
+  return ((minorRoot + 3) % 12 + 12) % 12;
+}
+
+/** Confirma se duas tônicas formam o par relativo Maior (I) / menor (vi). */
+export function isRelativeMajorMinorPair(majorRoot: number, minorRoot: number): boolean {
+  if (!Number.isInteger(majorRoot) || !Number.isInteger(minorRoot)) return false;
+  return ((majorRoot % 12) + 12) % 12 === ((minorRoot + 3) % 12 + 12) % 12;
+}
+
 export function getRelativeKey(tonic: string, mode: "major" | "minor"): { tonic: string; mode: "major" | "minor"; name: string } {
   const pitch = noteToPitchClass(tonic);
   const relativePitch = (pitch + (mode === "major" ? 9 : 3)) % 12;
