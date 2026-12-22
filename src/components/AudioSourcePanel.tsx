@@ -91,6 +91,7 @@ export default function AudioSourcePanel(p: Props) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [youtubeId, setYoutubeId] = useState<string | null>(null);
+  const [playerReady, setPlayerReady] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const playerHost = useRef<HTMLDivElement>(null);
@@ -107,6 +108,7 @@ export default function AudioSourcePanel(p: Props) {
     displayStreamRef.current?.getTracks().forEach(track => track.stop());
     displayStreamRef.current = null;
     setYoutubeId(null);
+    setPlayerReady(false);
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
@@ -147,69 +149,107 @@ export default function AudioSourcePanel(p: Props) {
     audio.current?.pause();
     setSrc("");
     p.onStop();
+    setYoutubeId(id);
+    setPlayerReady(false);
     setBusy(true);
-    setNotice("Autorize o compartilhamento desta guia e marque a opção de compartilhar áudio.");
+    setNotice("Carregando o player. Autorize o compartilhamento desta guia e marque “Compartilhar áudio da guia” para analisar o som.");
+
+    let displayPromise: Promise<MediaStream> | null = null;
     try {
-      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Este navegador não oferece captura de áudio da guia. Use Chrome ou Edge atualizado.");
-      const stream = await navigator.mediaDevices.getDisplayMedia({
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        throw new Error("Este navegador não oferece captura de áudio da guia. Use Chrome ou Edge atualizado.");
+      }
+      // Chamar getDisplayMedia diretamente no gesto do usuário preserva a permissão do navegador.
+      displayPromise = navigator.mediaDevices.getDisplayMedia({
         video: true,
         audio: true,
         preferCurrentTab: true
       } as DisplayMediaStreamOptions & { preferCurrentTab: boolean });
-      stream.getVideoTracks().forEach(track => track.stop());
-      if (!stream.getAudioTracks().length) {
-        stream.getTracks().forEach(track => track.stop());
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "Não foi possível solicitar o compartilhamento da guia.");
+      setBusy(false);
+      return;
+    }
+
+    // Inicializar o player em paralelo com a janela de permissão: o card aparece imediatamente.
+    const playerPromise = (async () => {
+      try {
+        const api = await loadYouTubeApi();
+        if (!api?.Player || !playerHost.current) throw new Error("A API do YouTube não ficou pronta para criar o player.");
+        const player = new api.Player(playerHost.current, {
+          width: "320", height: "180", videoId: id,
+          playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, origin: window.location.origin },
+          events: {
+            onReady: (event: { target: YouTubePlayer }) => {
+              try {
+                playerRef.current = event.target;
+                setPlayerReady(true);
+                event.target.playVideo();
+                setPlaying(true);
+                setDuration(event.target.getDuration() || 0);
+                setNotice("Player YouTube pronto. Use Play/Pause e a barra para escolher o trecho; a análise começa quando o áudio da guia estiver conectado.");
+              } catch {
+                setNotice("O player foi carregado, mas não conseguiu iniciar a reprodução. Tente Play.");
+              }
+            },
+            onStateChange: (event: { data: number; target: YouTubePlayer }) => {
+              try {
+                setPlaying(event.data === YT_PLAYING);
+                setCurrentTime(event.target.getCurrentTime() || 0);
+                setDuration(event.target.getDuration() || 0);
+              } catch { /* O iframe pode estar encerrando. */ }
+            },
+            onError: () => setNotice("O YouTube não permitiu reproduzir este vídeo. Verifique se ele está disponível para incorporação.")
+          }
+        });
+        playerRef.current = player;
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : "Não foi possível inicializar o player do YouTube.");
+      }
+    })();
+
+    try {
+      const displayStream = await displayPromise;
+      const audioTracks = displayStream.getAudioTracks();
+      if (audioTracks.length === 0) {
+        displayStream.getTracks().forEach(track => { try { track.stop(); } catch { /* track já encerrada */ } });
         throw new Error("O compartilhamento foi iniciado sem áudio. Tente novamente e marque “Compartilhar áudio da guia”.");
       }
-      displayStreamRef.current = stream;
-      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      // Criar primeiro um stream exclusivo de áudio; só então encerrar as faixas de vídeo.
+      const audioOnlyStream = new MediaStream(audioTracks);
+      displayStream.getVideoTracks().forEach(track => { try { track.stop(); } catch { /* track já encerrada */ } });
+      displayStreamRef.current = audioOnlyStream;
+      audioTracks[0]?.addEventListener("ended", () => {
         setNotice("O compartilhamento de áudio foi encerrado. Clique em “Conectar áudio do player” para tentar novamente.");
         p.onStop();
         setPlaying(false);
       }, { once: true });
-      await p.onConnectStream(stream);
-      const api = await loadYouTubeApi();
-      if (!playerHost.current) throw new Error("Não foi possível preparar o player oculto.");
-      setYoutubeId(id);
-      isYouTubeRef.current = true;
-      playerRef.current = new api.Player(playerHost.current, {
-        width: "200", height: "200", videoId: id,
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, origin: window.location.origin },
-        events: {
-          onReady: (event: { target: YouTubePlayer }) => {
-            playerRef.current = event.target;
-            event.target.playVideo();
-            setPlaying(true);
-            setDuration(event.target.getDuration() || 0);
-            setNotice("YouTube conectado. Use os controles abaixo para pausar ou avançar até o trecho desejado.");
-          },
-          onStateChange: (event: { data: number; target: YouTubePlayer }) => {
-            setPlaying(event.data === YT_PLAYING);
-            setCurrentTime(event.target.getCurrentTime() || 0);
-            setDuration(event.target.getDuration() || 0);
-          },
-          onError: () => setNotice("O YouTube não permitiu reproduzir este vídeo. Verifique se ele está disponível para incorporação.")
-        }
-      });
+      await p.onConnectStream(audioOnlyStream);
+      await playerPromise;
+      setNotice("Áudio da guia conectado. Use os controles para navegar pela música.");
     } catch (cause) {
-      displayStreamRef.current?.getTracks().forEach(track => track.stop());
+      displayStreamRef.current?.getTracks().forEach(track => { try { track.stop(); } catch { /* track já encerrada */ } });
       displayStreamRef.current = null;
-      p.onStop();
+      try { p.onStop(); } catch { /* falha ao interromper fonte anterior */ }
       const denied = cause instanceof DOMException && (cause.name === "NotAllowedError" || cause.name === "PermissionDeniedError");
       setNotice(denied
         ? "A janela de compartilhamento foi fechada ou a permissão foi negada. Clique em “Conectar áudio do player” e escolha esta guia com o áudio ativado."
         : cause instanceof Error ? cause.message : "Não foi possível conectar o áudio do YouTube.");
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
 
   useEffect(() => {
-    if (!youtubeId || !playerRef.current) return;
+    if (!youtubeId) return;
     const timer = window.setInterval(() => {
       const player = playerRef.current;
       if (!player || !isYouTubeRef.current) return;
-      setCurrentTime(player.getCurrentTime() || 0);
-      const total = player.getDuration() || 0;
-      if (total > 0) setDuration(total);
+      try {
+        setCurrentTime(player.getCurrentTime() || 0);
+        const total = player.getDuration() || 0;
+        if (total > 0) setDuration(total);
+      } catch { /* O player pode estar indisponível durante a inicialização. */ }
     }, 250);
     return () => window.clearInterval(timer);
   }, [youtubeId]);
@@ -279,7 +319,7 @@ export default function AudioSourcePanel(p: Props) {
       <button disabled={busy || !url.trim()} onClick={() => void loadUrl()} className="w-full rounded-xl bg-violet-400 py-3 font-bold text-slate-950 disabled:opacity-50">{busy ? "Conectando..." : extractYouTubeVideoId(url) ? "Carregar e Analisar YouTube" : "Carregar áudio direto"}</button>
       {youtubeId && <div className="space-y-3 rounded-2xl border border-emerald-400/20 bg-black/20 p-4">
         <div className="flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-wider text-emerald-300">Player conectado · vídeo oculto</span><button onClick={() => { destroyYouTube(); p.onStop(); setNotice("Player desconectado."); }} className="text-xs text-slate-400">Desconectar</button></div>
-        <div className="flex items-center gap-3"><button onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
+        <div className="flex items-center gap-3"><button disabled={!playerReady} onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950 disabled:opacity-40">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
         <input aria-label="Progresso do vídeo do YouTube" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
       </div>}
       {src && <div className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
@@ -288,7 +328,7 @@ export default function AudioSourcePanel(p: Props) {
         <input aria-label="Progresso do áudio" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
       </div>}
       {!youtubeId && <button onClick={() => void captureYouTube()} disabled={busy || !extractYouTubeVideoId(url)} className="w-full rounded-xl border border-emerald-400/30 py-3 text-sm font-bold text-emerald-300 disabled:opacity-40">Conectar áudio do player</button>}
-      <div ref={playerHost} aria-hidden="true" className="pointer-events-none fixed -left-[10000px] top-0 h-[200px] w-[200px] overflow-hidden opacity-0" />
+      <div ref={playerHost} aria-hidden="true" className="pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] overflow-hidden opacity-[0.01]" />
       <p className="text-xs leading-5 text-slate-400">No YouTube, selecione esta guia na janela do navegador e habilite “Compartilhar áudio da guia”. O vídeo permanece oculto. Para arquivos diretos, o áudio é carregado pelo proxy e usa a mesma barra de progresso.</p>
     </div>}
     {tab === "file" && <div className="space-y-3">
