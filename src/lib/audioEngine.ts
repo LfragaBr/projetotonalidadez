@@ -1,7 +1,9 @@
 export type AnalysisMode = "instrumental" | "vocal" | "hybrid";
 export type TonalKey = { tonic: string; mode: "major" | "minor"; score: number; confidence: number };
 export type PitchResult = { frequency: number; midi: number; note: string; cents: number; clarity: number };
-export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null };
+export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null; gated: boolean };
+export const REFERENCE_A4_HZ = 440;
+export const DEFAULT_NOISE_GATE_DB = -45;
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -69,17 +71,25 @@ export function calculateChroma(samples: Float32Array, sampleRate: number, fftSi
   for (let k = 2; k < size / 2; k++) {
     const hz = k * binHz;
     if (hz < 45 || hz > Math.min(5000, sampleRate / 2)) continue;
-    const midi = 69 + 12 * Math.log2(hz / 440), nearest = Math.round(midi);
+    const midi = 69 + 12 * Math.log2(hz / REFERENCE_A4_HZ), nearest = Math.round(midi);
     const cents = Math.abs(midi - nearest) * 100;
     const magnitude = Math.hypot(real[k], imag[k]);
-    const weight = magnitude * Math.exp(-0.5 * (cents / 35) ** 2) / Math.sqrt(hz);
+    const bassWeight = hz >= 80 && hz <= 260 ? 1.3 : 1;
+    const weight = magnitude * bassWeight * Math.exp(-0.5 * (cents / 35) ** 2) / Math.sqrt(hz);
     chroma[((nearest % 12) + 12) % 12] += weight;
   }
   const total = chroma.reduce((s, v) => s + v, 0);
   return total > 0 ? chroma.map(v => v / total) : chroma;
 }
 
-export function estimateKey(chroma: number[]): TonalKey | null {
+
+function scoreKey(chroma: number[], tonicName: string, mode: "major" | "minor"): number {
+  const tonic = NOTE_NAMES.indexOf(tonicName);
+  if (tonic < 0) return -1;
+  const profile = mode === "major" ? MAJOR_PROFILE : MINOR_PROFILE;
+  return pearson(profile.map((_, index) => chroma[(index + tonic) % 12]), profile);
+}
+\nexport function estimateKey(chroma: number[]): TonalKey | null {
   if (chroma.length !== 12 || chroma.every(v => v <= 0)) return null;
   const candidates: Array<{ tonic: number; mode: "major" | "minor"; score: number }> = [];
   for (let tonic = 0; tonic < 12; tonic++) for (const mode of ["major", "minor"] as const) {
@@ -157,7 +167,7 @@ export class TonalidadezAudioEngine {
     const vocalSamples = this.mode === "instrumental" ? null : vocalBandpass(input, sampleRate);
     const samples = this.mode === "vocal" && vocalSamples ? vocalSamples : input;
     const rms = Math.sqrt(input.reduce((sum, value) => sum + value * value, 0) / Math.max(1, input.length));
-    const instrumentalChroma = calculateChroma(input, sampleRate);
+    const db = 20 * Math.log10(Math.max(rms, 1e-8));\n    if (db < noiseGateDb) return { rms, db, chroma: Array(12).fill(0), key: this.stableKey, pitch: null, chord: this.currentChord(), gated: true };\n    const instrumentalChroma = calculateChroma(input, sampleRate);
     const vocalChroma = vocalSamples ? calculateChroma(vocalSamples, sampleRate) : null;
     const chroma = this.mode === "hybrid" && vocalChroma
       ? instrumentalChroma.map((value, index) => (value + vocalChroma[index]) / 2)
