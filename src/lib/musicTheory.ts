@@ -6,7 +6,7 @@ import type {
   NotationSystem
 } from "@/types/music";
 
-const CHROMATIC = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
+export const REFERENCE_A4_HZ = 440;\n\nconst CHROMATIC = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
 const LATIN = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"] as const;
 const ENHARMONIC: Record<string, number> = {
   C: 0, "B#": 0, "C#": 1, Db: 1, "D": 2, "D#": 3, Eb: 3, E: 4, Fb: 4,
