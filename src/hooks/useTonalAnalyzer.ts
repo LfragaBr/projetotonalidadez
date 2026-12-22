@@ -173,6 +173,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       setChroma(analysis.chroma);
       setTuner(mapped.tuner);
       const candidate = mapped.key;
+      if (analysis.phase === "final" && candidate) { setCurrentKey(candidate); return; }
       if (!candidate || candidate.confidence < MIN_MODULATION_CONFIDENCE) return;
       const id = keyIdentity(candidate);
       if (lockedRef.current) {
