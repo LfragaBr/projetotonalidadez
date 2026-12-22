@@ -3,7 +3,7 @@ export type TonalKey = { tonic: string; mode: "major" | "minor"; score: number; 
 export type PitchResult = { frequency: number; midi: number; note: string; cents: number; clarity: number };
 export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null; gated: boolean };
 export const REFERENCE_A4_HZ = 440;
-export const DEFAULT_NOISE_GATE_DB = -45;
+export const DEFAULT_NOISE_GATE_DB = -50;
 const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const MAJOR_PROFILE = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
 const MINOR_PROFILE = [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
@@ -23,7 +23,7 @@ export function calculateChroma(samples:Float32Array,sampleRate:number,fftSize=8
  const attenuation=Array(size/2).fill(1) as number[],peaks:number[]=[];
  for(let k=2;k<size/2-1;k++)if(magnitudes[k]>magnitudes[k-1]&&magnitudes[k]>=magnitudes[k+1]&&k*binHz>=65&&k*binHz<=1200)peaks.push(k);
  peaks.sort((a,b)=>magnitudes[b]-magnitudes[a]);const fundamentals:number[]=[];
- for(const peak of peaks){const hz=peak*binHz;if(fundamentals.some(f=>Math.abs(1200*Math.log2(hz/f))<45))continue;fundamentals.push(hz);if(fundamentals.length>=8)break}
+ for(const peak of peaks){const hz=peak*binHz;if(fundamentals.some(f=>{const ratio=hz/f,nearest=Math.round(ratio);return Math.abs(1200*Math.log2(hz/f))<45||(nearest>=2&&nearest<=5&&Math.abs(ratio-nearest)<0.035)}))continue;fundamentals.push(hz);if(fundamentals.length>=8)break}
  for(const f0 of fundamentals){const baseBin=Math.round(f0/binHz);for(let h=2;h<=5;h++)for(let d=-1;d<=1;d++){const k=baseBin*h+d;if(k>1&&k<attenuation.length)attenuation[k]=Math.min(attenuation[k],0.35)}}
  const chroma=Array(12).fill(0) as number[];
  for(let k=2;k<size/2;k++){const hz=k*binHz;if(hz<45||hz>Math.min(5000,sampleRate/2))continue;const midi=69+12*Math.log2(hz/REFERENCE_A4_HZ),nearest=Math.round(midi),cents=Math.abs(midi-nearest)*100,weight=magnitudes[k]*attenuation[k]*(hz>=80&&hz<=260?1.3:1)*Math.exp(-0.5*(cents/35)**2)/Math.sqrt(hz);chroma[((nearest%12)+12)%12]+=weight}
