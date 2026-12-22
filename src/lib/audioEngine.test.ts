@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Chord, Key, Note, Scale } from "tonal";
+import { generateHarmonicField } from "./musicTheory";
 import { fft, estimateKey, estimateChord, detectPitch, calculateHpcp, HPCP_CONFIG, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
 
 describe("audio engine primitives", () => {
@@ -82,6 +83,18 @@ describe("audio engine primitives", () => {
     expect(Key.majorKey("C").triads).toEqual(["C","Dm","Em","F","G","Am","Bdim"]);
     expect(Chord.detect(["C","E","G"])[0]).toBe("C");
   });
+
+  it("builds major and natural/harmonic minor fields through TonalJS", () => {
+    expect(generateHarmonicField("C", "major").chords.map(chord => chord.name)).toEqual(["C","Dm","Em","F","G","Am","B°"]);
+    expect(generateHarmonicField("A", "naturalMinor").chords.map(chord => chord.name)).toEqual(["Am","B°","C","Dm","Em","F","G"]);
+    expect(generateHarmonicField("A", "harmonicMinor").chords[4]?.name).toBe("E");
+  });
+  it("detects a triad through TonalJS chord recognition", () => {
+    const chroma=Array(12).fill(0);
+    chroma[0]=0.34;chroma[4]=0.33;chroma[7]=0.33;
+    expect(estimateChord(chroma)).toBe("C");
+  });
+
   it("exposes the TypeScript HPCP industry configuration", () => {
     expect(HPCP_CONFIG).toEqual({ harmonics: 4, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: 440 });
     const sampleRate=48000,signal=new Float32Array(8192);
