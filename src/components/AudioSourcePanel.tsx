@@ -96,6 +96,7 @@ export default function AudioSourcePanel(p: Props) {
   const playerRef = useRef<YouTubePlayer | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
   const isYouTubeRef = useRef(false);
+  const previousTabRef = useRef(tab);
 
   function destroyYouTube() {
     isYouTubeRef.current = false;
@@ -121,8 +122,8 @@ export default function AudioSourcePanel(p: Props) {
   }, []);
 
   useEffect(() => {
-    if (tab !== "url") stopAll();
-    // The source panel owns playback resources and tears them down on source changes.
+    if (previousTabRef.current !== tab) stopAll();
+    previousTabRef.current = tab;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -134,6 +135,7 @@ export default function AudioSourcePanel(p: Props) {
     }
     destroyYouTube();
     audio.current?.pause();
+    setSrc("");
     p.onStop();
     setBusy(true);
     setNotice("Autorize o compartilhamento desta guia e marque a opção de compartilhar áudio.");
@@ -161,7 +163,7 @@ export default function AudioSourcePanel(p: Props) {
       setYoutubeId(id);
       isYouTubeRef.current = true;
       playerRef.current = new api.Player(playerHost.current, {
-        width: "1", height: "1", videoId: id,
+        width: "200", height: "200", videoId: id,
         playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, origin: window.location.origin },
         events: {
           onReady: (event: { target: YouTubePlayer }) => {
@@ -209,6 +211,8 @@ export default function AudioSourcePanel(p: Props) {
       return;
     }
     destroyYouTube();
+    audio.current?.pause();
+    p.onStop();
     try {
       const response = await fetch("/api/extract-audio", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url })
@@ -274,7 +278,7 @@ export default function AudioSourcePanel(p: Props) {
         <input aria-label="Progresso do áudio" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
       </div>}
       {!youtubeId && <button onClick={() => void captureYouTube()} disabled={busy || !extractYouTubeVideoId(url)} className="w-full rounded-xl border border-emerald-400/30 py-3 text-sm font-bold text-emerald-300 disabled:opacity-40">Conectar áudio do player</button>}
-      <div ref={playerHost} aria-hidden="true" className="pointer-events-none fixed -left-[10000px] top-0 h-px w-px overflow-hidden opacity-0" />
+      <div ref={playerHost} aria-hidden="true" className="pointer-events-none fixed -left-[10000px] top-0 h-[200px] w-[200px] overflow-hidden opacity-0" />
       <p className="text-xs leading-5 text-slate-400">No YouTube, selecione esta guia na janela do navegador e habilite “Compartilhar áudio da guia”. O vídeo permanece oculto. Para arquivos diretos, o áudio é carregado pelo proxy e usa a mesma barra de progresso.</p>
     </div>}
     {tab === "file" && <div className="space-y-3">
