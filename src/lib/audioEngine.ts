@@ -3,8 +3,9 @@ export type TonalKey = { tonic: string; mode: "major" | "minor"; score: number; 
 export type PitchResult = { frequency: number; midi: number; note: string; cents: number; clarity: number };
 export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null; gated: boolean; phase: "listening" | "final" };
 export const REFERENCE_A4_HZ = 440;
-export const DEFAULT_NOISE_GATE_DB = -50;
 import { isRelativeMajorMinorPair } from "./musicTheory";
+
+export const DEFAULT_NOISE_GATE_DB = -50;
 
 const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const MAJOR_PROFILE = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
@@ -188,7 +189,8 @@ export class TonalidadezAudioEngine{
    this.chordRootSequence[this.chordRootSequence.length-1]
   );
   if(!winner)return null;
-  this.finalizedKey={...winner,confidence:Math.max(0.4,Math.min(0.98,0.4+Math.max(0,winner.score-candidates.sort((a,b)=>b.score-a.score)[1]?.score??0)*2.9))};
+  const runnerUpScore=[...candidates].sort((a,b)=>b.score-a.score)[1]?.score ?? winner.score;
+  this.finalizedKey={...winner,confidence:Math.max(0.4,Math.min(0.98,0.4+Math.max(0,winner.score-runnerUpScore)*2.9))};
   this.stableKey=this.finalizedKey;return this.finalizedKey;
  }
  finalizeNow():TonalKey|null{return this.finalize()}
