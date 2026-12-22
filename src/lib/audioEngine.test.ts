@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fft, estimateKey, estimateChord, detectPitch, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
+import { Chord, Key, Note, Scale } from "tonal";
+import { fft, estimateKey, estimateChord, detectPitch, calculateHpcp, HPCP_CONFIG, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
 
 describe("audio engine primitives", () => {
   it("transforms a unit impulse", () => {
@@ -72,6 +73,23 @@ describe("audio engine primitives", () => {
     ], chroma, new Map([[majorName, 5], [names[(major+5)%12], 4], [names[(major+7)%12], 4]]), major, major);
     expect(result?.tonic).toBe(majorName);
     expect(result?.mode).toBe("major");
+  });
+
+
+  it("uses TonalJS for note, scale, key and chord theory", () => {
+    expect(Note.freq("A4")).toBe(440);
+    expect(Scale.get("C major").notes).toEqual(["C","D","E","F","G","A","B"]);
+    expect(Key.majorKey("C").triads).toEqual(["C","Dm","Em","F","G","Am","Bdim"]);
+    expect(Chord.detect(["C","E","G"])[0]).toBe("C");
+  });
+  it("exposes the TypeScript HPCP industry configuration", () => {
+    expect(HPCP_CONFIG).toEqual({ harmonics: 4, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: 440 });
+    const sampleRate=48000,signal=new Float32Array(8192);
+    for(let i=0;i<signal.length;i++)signal[i]=0.4*Math.sin(2*Math.PI*440*i/sampleRate);
+    const profile=calculateHpcp(signal,sampleRate);
+    expect(profile).toHaveLength(12);
+    expect(profile.reduce((sum,value)=>sum+value,0)).toBeCloseTo(1,5);
+    expect(profile[9]).toBeGreaterThan(profile[0]);
   });
 
   it("detects a 440 Hz sine", () => {
