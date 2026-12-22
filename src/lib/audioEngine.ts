@@ -148,19 +148,10 @@ export function estimateChord(chroma:number[]):string|null{
  if(active.length<2)return null;
  const notes=active.map(item=>NOTE_NAMES[item.index]);
  const detected=Chord.detect(notes,{assumePerfectFifth:false});
- return detected[0]??null;
+ const best=detected[0];
+ return best ? best.replace(/^([A-G](?:#|b)?)M(?=\/|$)/,"$1") : null;
 }
-function hpsFundamental(samples:Float32Array,sampleRate:number,minHz:number,maxHz:number):number|null{
- const size=2**Math.floor(Math.log2(samples.length));if(size<512)return null;
- const real=Array(size).fill(0),imag=Array(size).fill(0);
- for(let i=0;i<size;i++)real[i]=samples[i]*(0.5-0.5*Math.cos(2*Math.PI*i/Math.max(1,size-1)));
- fft(real,imag);const spectrum=Array.from({length:size/2},(_,i)=>Math.hypot(real[i],imag[i]));
- const minBin=Math.max(1,Math.ceil(minHz*size/sampleRate)),maxBin=Math.min(size/2-1,Math.floor(maxHz*size/sampleRate));
- let bestBin=-1,bestScore=-Infinity;
- for(let bin=minBin;bin<=maxBin;bin++){let score=0;for(let harmonic=1;harmonic<=4;harmonic++){const index=bin*harmonic;if(index>=spectrum.length)break;score+=Math.log(Math.max(1e-12,spectrum[index]))}if(score>bestScore){bestScore=score;bestBin=bin}}
- if(bestBin<0)return null;const a=Math.log(Math.max(1e-12,spectrum[bestBin-1])),b=Math.log(Math.max(1e-12,spectrum[bestBin])),d=Math.log(Math.max(1e-12,spectrum[bestBin+1])),den=a-2*b+d,delta=Math.abs(den)>1e-12?Math.max(-0.5,Math.min(0.5,0.5*(a-d)/den)):0;
- return (bestBin+delta)*sampleRate/size;
-}
+
 export function detectPitch(samples:Float32Array,sampleRate:number,minHz=55,maxHz=1200):PitchResult|null{
  const size=samples.length;if(size<512||!Number.isFinite(sampleRate)||sampleRate<=0)return null;
  let energy=0;for(let i=0;i<size;i++)energy+=samples[i]*samples[i];const rms2=energy/size;if(!Number.isFinite(rms2)||rms2<1e-7)return null;
