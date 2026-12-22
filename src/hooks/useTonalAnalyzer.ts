@@ -388,9 +388,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     accumulatedActiveMsRef.current = 0;
     lastFrameTimeRef.current = 0;
     autoFinalizeTriggeredRef.current = false;
-    accumulatedActiveMsRef.current = 0;
-    lastFrameTimeRef.current = 0;
-    autoFinalizeTriggeredRef.current = false;
     setCurrentKey(null);
     setSignalGated(false);
     setTuner(null);
