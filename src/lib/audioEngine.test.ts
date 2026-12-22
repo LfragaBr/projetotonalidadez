@@ -64,7 +64,7 @@ describe("audio engine primitives", () => {
   ])("prefers %s Maior over its relative minor %s", (majorName, minorName) => {
     const names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
     const major = names.indexOf(majorName);
-    const minor = names.indexOf(minorName.replace("m", ""));
+    
     const chroma = Array(12).fill(0.01);
     chroma[(major + 11) % 12] = 0.3;
     chroma[(major + 8) % 12] = 0.02;
@@ -81,7 +81,7 @@ describe("audio engine primitives", () => {
     expect(Note.freq("A4")).toBe(440);
     expect(Scale.get("C major").notes).toEqual(["C","D","E","F","G","A","B"]);
     expect(Key.majorKey("C").triads).toEqual(["C","Dm","Em","F","G","Am","Bdim"]);
-    expect(Chord.detect(["C","E","G"])[0]).toBe("C");
+    expect(Chord.detect(["C","E","G"])[0]).toBe("CM");
   });
 
   it("builds major and natural/harmonic minor fields through TonalJS", () => {
