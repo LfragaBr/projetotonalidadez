@@ -42,7 +42,7 @@ export function extractYouTubeVideoId(input: string): string | null {
 function loadYouTubeApi(): Promise<YouTubeApi> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (youtubeApiPromise) return youtubeApiPromise;
-  youtubeApiPromise = new Promise((resolve, reject) => {
+  youtubeApiPromise = new Promise<YouTubeApi>((resolve, reject) => {
     const previous = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       previous?.();
@@ -61,7 +61,7 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
     youtubeApiPromise = null;
     throw error;
   });
-  return youtubeApiPromise;
+  return youtubeApiPromise!;
 }
 
 type Props = {
