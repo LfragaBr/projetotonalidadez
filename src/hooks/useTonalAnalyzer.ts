@@ -246,6 +246,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
       const lowpass = context.createBiquadFilter();
       lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
+      const highpass = context.createBiquadFilter();
+      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      const lowpass = context.createBiquadFilter();
+      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
       const gain = context.createGain();
       const analyser = context.createAnalyser();
       analyser.fftSize = 4096;
@@ -324,7 +328,13 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     historyRef.current = [];
     candidateRef.current = null;
   }, []);
-  const setNoiseGateDb = useCallback((db: number): void => {\n    const safe = Math.max(-60, Math.min(-25, db));\n    noiseGateRef.current = safe;\n    setNoiseGateDbState(safe);\n  }, []);\n\n  const setMicrophoneGain = useCallback((gain: number): void => {
+  const setNoiseGateDb = useCallback((db: number): void => {
+    const safe = Math.max(-60, Math.min(-25, db));
+    noiseGateRef.current = safe;
+    setNoiseGateDbState(safe);
+  }, []);
+
+  const setMicrophoneGain = useCallback((gain: number): void => {
     const safeGain = Math.max(0, Math.min(4, gain));
     setMicrophoneGainState(safeGain);
     if (gainRef.current && contextRef.current) gainRef.current.gain.setTargetAtTime(safeGain, contextRef.current.currentTime, 0.015);
