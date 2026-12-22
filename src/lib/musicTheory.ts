@@ -149,6 +149,17 @@ export function transposeKeyAndField(
   return { tonic: transposedTonic, field: generateHarmonicField(transposedTonic, mode, notation) };
 }
 
+
+export function getCommonProgressions(tonic: string, mode: MusicalMode = "major", notation: NotationSystem = "american"): Array<{ label: string; chords: string[] }> {
+  const field = generateHarmonicField(tonic, mode, notation);
+  const patterns = [
+    { label: "I – V – vi – IV", degrees: [0, 4, 5, 3] },
+    { label: "ii – V – I", degrees: [1, 4, 0] },
+    { label: "vi – IV – I – V", degrees: [5, 3, 0, 4] }
+  ];
+  return patterns.map(pattern => ({ label: pattern.label, chords: pattern.degrees.map(index => field.chords[index]?.name ?? "—") }));
+}
+
 export const CIRCLE_OF_FIFTHS: readonly CircleOfFifthsEntry[] = FIFTHS.map((tonic, index) => {
   const count = SIGNATURE_COUNTS[tonic] ?? 0;
   const accidentals = count > 0 ? SHARP_ORDER.slice(0, count) : count < 0 ? FLAT_ORDER.slice(0, -count) : [];
