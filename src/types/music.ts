@@ -74,6 +74,8 @@ export interface TonalAnalyzerState {
   tuner: TunerData | null;
   levels: AudioLevelData;
   chroma: number[];
+  spectrum: number[];
+  currentChord: string | null;
   modulationTimeline: ModulationEvent[];
   sourceType: AudioSourceType | null;
   error: string | null;
