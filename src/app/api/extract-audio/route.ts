@@ -55,7 +55,7 @@ async function validateUrl(raw: string): Promise<Validation> {
     return { ok: false, response: NextResponse.json({
       error: "A extração direta de áudio do YouTube não está habilitada neste servidor.",
       code: "YOUTUBE_EXTRACTION_UNAVAILABLE",
-      guidance: "Use o player oficial incorporado do YouTube ou envie um arquivo de áudio local. Para análise pelo Web Audio API, prefira uma URL direta de áudio com CORS habilitado."
+      guidance: "Links do YouTube são reproduzidos pelo player oficial oculto na interface. Use a opção Carregar e Analisar YouTube e compartilhe o áudio desta guia quando o navegador solicitar. Este proxy aceita apenas URLs diretas de arquivos de áudio."
     }, { status: 422 }) };
   }
   try {
