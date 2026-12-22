@@ -73,6 +73,7 @@ type Props = {
   onMode: (m: ListeningMode) => void;
   onConnect: (el: HTMLAudioElement, type: "url" | "file") => void;
   onConnectStream: (stream: MediaStream) => Promise<void>;
+  resetToken: number;
 };
 
 function formatTime(seconds: number): string {
@@ -97,6 +98,7 @@ export default function AudioSourcePanel(p: Props) {
   const displayStreamRef = useRef<MediaStream | null>(null);
   const isYouTubeRef = useRef(false);
   const previousTabRef = useRef(tab);
+  const lastResetTokenRef = useRef(p.resetToken);
 
   function destroyYouTube() {
     isYouTubeRef.current = false;
@@ -126,6 +128,14 @@ export default function AudioSourcePanel(p: Props) {
     previousTabRef.current = tab;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+
+  useEffect(() => {
+    if (lastResetTokenRef.current !== p.resetToken) {
+      stopAll();
+      lastResetTokenRef.current = p.resetToken;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.resetToken]);
 
   async function captureYouTube() {
     const id = extractYouTubeVideoId(url);
