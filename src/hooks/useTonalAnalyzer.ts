@@ -83,6 +83,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [tuner, setTuner] = useState<TunerData | null>(null);
   const [levels, setLevels] = useState({ rms: 0, db: -100 });
   const [chroma, setChroma] = useState<number[]>(Array(12).fill(0));
+  const [spectrum, setSpectrum] = useState<number[]>([]);
+  const [currentChord, setCurrentChord] = useState<string | null>(null);
   const [modulationTimeline, setModulationTimeline] = useState<ModulationEvent[]>([]);
   const [sourceType, setSourceType] = useState<AudioSourceType | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +124,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     const analyser = analyserRef.current;
     if (!context || !analyser) return;
     const buffer = new Float32Array(analyser.fftSize);
+    const frequencyBuffer = new Uint8Array(analyser.frequencyBinCount);
     const interval = 1000 / Math.max(8, Math.min(60, targetFps));
     const tick = (time: number): void => {
       frameRef.current = requestAnimationFrame(tick);
@@ -131,6 +134,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
       const analysis = engine.analyze(buffer, context.sampleRate);
+      analyser.getByteFrequencyData(frequencyBuffer);
+      setSpectrum(Array.from(frequencyBuffer));
+      setCurrentChord(analysis.chord);
       const mapped = mapAnalysis(analysis);
       setLevels({ rms: analysis.rms, db: analysis.db });
       setChroma(analysis.chroma);
@@ -259,6 +265,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     setCurrentKey(null);
     setTuner(null);
     setChroma(Array(12).fill(0));
+    setSpectrum([]);
+    setCurrentChord(null);
     setLevels({ rms: 0, db: -100 });
     setModulationTimeline([]);
     setIsLocked(false);
@@ -272,7 +280,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
 
   return {
     isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain,
-    currentKey, tuner, levels, chroma, modulationTimeline, sourceType, error,
+    currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, connectAudioElement, stop, setListeningMode,
     setStabilizerPreset, setMicrophoneGain, toggleLockKey, resetHistory
   };
