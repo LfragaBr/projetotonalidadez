@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fft, estimateKey, detectPitch, REFERENCE_A4_HZ, TonalidadezAudioEngine } from "./audioEngine";
+import { fft, estimateKey, estimateChord, detectPitch, REFERENCE_A4_HZ, TonalidadezAudioEngine } from "./audioEngine";
 
 describe("audio engine primitives", () => {
   it("transforms a unit impulse", () => {
@@ -17,6 +17,8 @@ describe("audio engine primitives", () => {
     const result = engine.analyze(silent, 48000, -45);
     expect(result.gated).toBe(true); expect(result.key).toBeNull();
   });
+  it("labels a single pitch as a note, not a seventh chord", () => { const chroma=Array(12).fill(0); chroma[0]=1; expect(estimateChord(chroma)).toBe("Nota: C"); });
+  it("holds the noise gate open for 800 ms after a note decays", () => { const engine=new TonalidadezAudioEngine("instrumental"); const tone=new Float32Array(2048); for(let i=0;i<tone.length;i++)tone[i]=0.2*Math.sin(2*Math.PI*220*i/48000); expect(engine.analyze(tone,48000,-50,1000).gated).toBe(false); const silence=new Float32Array(2048); expect(engine.analyze(silence,48000,-50,1500).gated).toBe(false); expect(engine.analyze(silence,48000,-50,1901).gated).toBe(true); });
   it("detects a 440 Hz sine", () => {
     const sr = 8000, data = new Float32Array(2048);
     for (let i = 0; i < data.length; i++) data[i] = Math.sin(2 * Math.PI * 440 * i / sr);
