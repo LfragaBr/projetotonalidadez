@@ -28,6 +28,7 @@ export interface UseTonalAnalyzerOptions {
 export interface TonalAnalyzerController extends TonalAnalyzerState {
   startMicrophone: () => Promise<void>;
   connectAudioElement: (element: HTMLAudioElement, sourceType?: "url" | "file") => Promise<void>;
+  connectMediaStream: (stream: MediaStream) => Promise<void>;
   stop: () => void;
   setListeningMode: (mode: ListeningMode) => void;
   setStabilizerPreset: (preset: StabilizerPreset) => void;
@@ -330,6 +331,31 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     }
   }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
 
+  const connectMediaStream = useCallback(async (stream: MediaStream): Promise<void> => {
+    stop();
+    try {
+      if (!stream.getAudioTracks().length) throw new Error("Nenhuma faixa de áudio foi compartilhada. Marque a opção de compartilhar áudio da guia.");
+      streamRef.current = stream;
+      const context = await ensureContext();
+      const source = context.createMediaStreamSource(stream);
+      const highpass = context.createBiquadFilter();
+      highpass.type = "highpass"; highpass.frequency.value = 75; highpass.Q.value = 0.707;
+      const lowpass = context.createBiquadFilter();
+      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
+      const gain = context.createGain();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 8192;
+      analyser.smoothingTimeConstant = 0;
+      gain.gain.value = microphoneGain;
+      source.connect(highpass); highpass.connect(lowpass); lowpass.connect(gain); gain.connect(analyser);
+      sourceRef.current = source; highpassRef.current = highpass; lowpassRef.current = lowpass;
+      gainRef.current = gain; analyserRef.current = analyser;
+      startAnalysisLoop("url");
+      setError(null);
+    } catch (cause) {
+      stop(); setError(errorMessage(cause)); throw cause;
+    }
+  }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
   useEffect(() => {
     void refreshAudioInputDevices();
     const mediaDevices = navigator.mediaDevices;
@@ -408,7 +434,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   return {
     isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
-    startMicrophone, connectAudioElement, stop, setListeningMode, calibrationPhase, finalizeNow,
+    startMicrophone, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
     setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
   };
 }
