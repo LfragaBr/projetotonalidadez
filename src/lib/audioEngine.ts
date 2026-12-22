@@ -82,6 +82,7 @@ export class TonalidadezAudioEngine{
  private chordCounts=new Map<string,number>();
  private chordTransitions=new Map<string,number>();
  private previousSequenceChord:string|null=null;
+ private chordRootSequence:number[]=[];
  private lastSequenceChordAt=0;
  constructor(public mode:AnalysisMode="hybrid"){}
  setStabilizerWindow(milliseconds:number):void{this.stabilizerWindowMs=Math.max(500,milliseconds)}
