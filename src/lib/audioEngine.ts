@@ -193,7 +193,7 @@ export class TonalidadezAudioEngine{
   if(aboveGate){this.lastSignalAt=now;this.activeAudioSeconds+=activeDelta}
   const gated=!aboveGate&&now-this.lastSignalAt>800;
   if(gated)return{rms,db,chroma:Array(12).fill(0),key:this.finalizedKey,pitch:null,chord:this.smoothedChord(now),gated:true,phase:this.finalizedKey?"final":"listening"};
-  const vocal=this.mode==="instrumental"?null:vocalBandpass(input,sampleRate),pitchSamples=this.mode==="vocal"&&vocal?vocal:input,inst=calculateChroma(input,sampleRate),voc=vocal?calculateChroma(vocal,sampleRate):null,chroma=this.mode==="hybrid"&&voc?inst.map((v,i)=>(v+voc[i])/2):this.mode==="vocal"&&voc?voc:inst;
+  const vocal=this.mode==="instrumental"?null:vocalBandpass(input,sampleRate),inst=calculateChroma(input,sampleRate),voc=vocal?calculateChroma(vocal,sampleRate):null,chroma=this.mode==="hybrid"&&voc?inst.map((v,i)=>(v+voc[i])/2):this.mode==="vocal"&&voc?voc:inst;
   const total=chroma.reduce((sum,v)=>sum+v,0);
   if(total>1e-12&&aboveGate){for(let i=0;i<12;i++)this.hpcpAccumulator[i]+=chroma[i]*activeDelta;this.hpcpAccumulatedSeconds+=activeDelta;}
   this.chordFrames.push({at:now,chroma});this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);
@@ -202,7 +202,7 @@ export class TonalidadezAudioEngine{
    if(chord!==this.previousSequenceChord){this.chordCounts.set(chord,(this.chordCounts.get(chord)??0)+1);const rootMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(chord);if(rootMatch)this.chordRootSequence.push(NOTE_NAMES.indexOf(rootMatch[1]));if(this.chordRootSequence.length>128)this.chordRootSequence.shift();if(this.previousSequenceChord){const edge=this.previousSequenceChord+" -> "+chord;this.chordTransitions.set(edge,(this.chordTransitions.get(edge)??0)+1)}this.previousSequenceChord=chord;this.lastSequenceChordAt=now}
   }
   if(!this.finalizedKey&&this.activeAudioSeconds>=90)this.finalize();
-  return{rms,db,chroma,key:this.finalizedKey,pitch:detectPitch(pitchSamples,sampleRate),chord,gated:false,phase:this.finalizedKey?"final":"listening"};
+  return{rms,db,chroma,key:this.finalizedKey,pitch:null,chord,gated:false,phase:this.finalizedKey?"final":"listening"};
  }
  private finalize():TonalKey|null{
   const averagedHpcp=this.hpcpAccumulator.map(v=>v/Math.max(this.hpcpAccumulatedSeconds,1e-9));
