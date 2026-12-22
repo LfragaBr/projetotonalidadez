@@ -107,10 +107,30 @@ export class TonalidadezAudioEngine{
  private finalize():TonalKey|null{
   const total=this.tonalEma.reduce((sum,v)=>sum+v,0);if(total<=1e-12)return null;
   const combined=this.tonalEma.map(v=>v/total),chordEvidence=Array(12).fill(0) as number[];
-  for(const [name,count] of this.chordCounts){const match=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(name);const root=match?NOTE_NAMES.indexOf(match[1]):-1;if(root>=0)chordEvidence[root]+=count}
+  const rootOf=(name:string):number=>{const match=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(name);return match?NOTE_NAMES.indexOf(match[1]):-1};
+  for(const [name,count] of this.chordCounts){const root=rootOf(name);if(root>=0)chordEvidence[root]+=count}
   const evidenceTotal=chordEvidence.reduce((sum,v)=>sum+v,0);
   const fused=evidenceTotal>0?combined.map((v,i)=>v*0.75+(chordEvidence[i]/evidenceTotal)*0.25):combined;
-  const base=estimateKey(fused);if(!base)return null;let winner=base,bestScore=base.score;for(let tonic=0;tonic<12;tonic++)for(const mode of ["major","minor"] as const){const keyScore=scoreKey(fused,NOTE_NAMES[tonic],mode);let cadence=0;for(const [edge,count] of this.chordTransitions){const parts=edge.split(" -> "),fromMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(parts[0]??""),toMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(parts[1]??"");if(!fromMatch||!toMatch)continue;const from=NOTE_NAMES.indexOf(fromMatch[1]),to=NOTE_NAMES.indexOf(toMatch[1]);if(from===(tonic+7)%12&&to===tonic)cadence+=Math.min(3,count)*0.018}for(let i=2;i<this.chordRootSequence.length;i++){const a=this.chordRootSequence[i-2],b=this.chordRootSequence[i-1],c=this.chordRootSequence[i];if(a===(tonic+5)%12&&b===(tonic+7)%12&&c===tonic)cadence+=0.035}const combinedScore=keyScore+Math.min(0.12,cadence);if(combinedScore>bestScore){bestScore=combinedScore;winner={tonic:NOTE_NAMES[tonic],mode,score:keyScore,confidence:base.confidence}}}this.finalizedKey=winner;this.stableKey=winner;return this.finalizedKey;
+  const base=estimateKey(fused);if(!base)return null;
+  let winner=base,bestScore=base.score;
+  for(let tonic=0;tonic<12;tonic++)for(const mode of ["major","minor"] as const){
+   const tonicName=NOTE_NAMES[tonic],keyScore=scoreKey(fused,tonicName,mode);let cadence=0;
+   for(const [edge,count] of this.chordTransitions){const parts=edge.split(" -> "),from=rootOf(parts[0]??""),to=rootOf(parts[1]??"");if(from===(tonic+7)%12&&to===tonic)cadence+=Math.min(3,count)*0.018;if(mode==="major"&&from===(tonic+5)%12&&to===(tonic+7)%12)cadence+=Math.min(3,count)*0.008}
+   for(let i=2;i<this.chordRootSequence.length;i++){const a=this.chordRootSequence[i-2],b=this.chordRootSequence[i-1],c=this.chordRootSequence[i];if(a===(tonic+5)%12&&b===(tonic+7)%12&&c===tonic)cadence+=0.035}
+   let score=keyScore+Math.min(0.12,cadence);
+   if(mode==="major"){
+    const relativeMinor=(tonic+9)%12,majorCount=this.chordCounts.get(tonicName)??0,minorCount=this.chordCounts.get(NOTE_NAMES[relativeMinor]+"m")??0;
+    const dominant=NOTE_NAMES[(tonic+7)%12],dominantCount=(this.chordCounts.get(dominant)??0)+(this.chordCounts.get(dominant+"7")??0);
+    const firstRoot=this.chordRootSequence[0],lastRoot=this.chordRootSequence[this.chordRootSequence.length-1];
+    const phraseBonus=(firstRoot===tonic?0.035:0)+(lastRoot===tonic?0.065:0);
+    const majorEvidence=majorCount+dominantCount*0.65+phraseBonus*10;
+    const minorDominant=NOTE_NAMES[(relativeMinor+7)%12],minorDominantCount=(this.chordCounts.get(minorDominant)??0)+(this.chordCounts.get(minorDominant+"7")??0);
+    const dSharpEnergy=combined[NOTE_NAMES.indexOf("D#")],minorEvidence=minorCount+minorDominantCount*0.75+(dSharpEnergy>0.08?2:0);
+    if(majorCount+minorCount+dominantCount+minorDominantCount>0){const balance=(majorEvidence-minorEvidence)/Math.max(1,majorEvidence+minorEvidence);score+=Math.max(-0.12,Math.min(0.12,balance*0.12))}
+   }
+   if(score>bestScore){bestScore=score;winner={tonic:tonicName,mode,score:keyScore,confidence:base.confidence}}
+  }
+  this.finalizedKey=winner;this.stableKey=winner;return this.finalizedKey;
  }
  finalizeNow():TonalKey|null{return this.finalize()}
  private smoothedChord(now:number):string|null{this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);if(!this.chordFrames.length)return null;const avg=Array(12).fill(0) as number[];for(const frame of this.chordFrames)for(let i=0;i<12;i++)avg[i]+=frame.chroma[i]/this.chordFrames.length;return estimateChord(avg)}
