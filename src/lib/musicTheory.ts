@@ -1,3 +1,4 @@
+import { Chord, Key, Note, Scale } from "tonal";
 import type {
   ChordDegree,
   CircleOfFifthsEntry,
@@ -40,8 +41,9 @@ function normalizeNote(note: string): string {
 
 export function noteToPitchClass(note: string): number {
   const normalized = normalizeNote(note);
-  const pitch = ENHARMONIC[normalized];
-  if (pitch === undefined) throw new RangeError(`Nota musical inválida: ${note}`);
+  const tonalPitch = Note.get(normalized).chroma;
+  const pitch = tonalPitch ?? ENHARMONIC[normalized];
+  if (pitch === undefined || pitch === null) throw new RangeError(`Nota musical inválida: ${note}`);
   return pitch;
 }
 
@@ -76,33 +78,6 @@ function romanNumeral(degree: number, quality: ChordDegree["quality"]): string {
   return quality === "diminished" ? `${numeral}°` : quality === "augmented" ? `${numeral}+` : numeral;
 }
 
-function makeChord(rootPitch: number, degree: number, scale: number[], notation: NotationSystem): ChordDegree {
-  const third = scale[(degree + 2) % 7] + (degree + 2 >= 7 ? 12 : 0);
-  const fifth = scale[(degree + 4) % 7] + (degree + 4 >= 7 ? 12 : 0);
-  const root = scale[degree];
-  const intervals = [0, third - root, fifth - root];
-  const quality = chordQuality(intervals);
-  const notes = [0, 2, 4].map(offset => {
-    const idx = (degree + offset) % 7;
-    const octave = degree + offset >= 7 ? 12 : 0;
-    return pitchClassToNote(rootPitch + scale[idx] + octave, notation);
-  });
-  const numeral = romanNumeral(degree, quality);
-  const rootName = pitchClassToNote(rootPitch + root, notation);
-  const suffix = quality === "minor" ? "m" : quality === "diminished" ? "°" : quality === "augmented" ? "+" : "";
-  return {
-    degree: `${degree + 1}º`,
-    degreeNumber: degree + 1,
-    numeral,
-    name: `${rootName}${suffix}`,
-    root: rootName,
-    quality,
-    notes,
-    intervals
-  };
-}
-
-
 /** Retorna a tônica maior relativa de uma tônica menor, usando classe de altura 0..11. */
 export function relativeMajorPitchClass(minorRoot: number): number {
   if (!Number.isInteger(minorRoot)) throw new RangeError("A tônica deve ser uma classe de altura inteira.");
@@ -128,10 +103,41 @@ export function generateHarmonicField(
   mode: MusicalMode = "major",
   notation: NotationSystem = "american"
 ): HarmonicField {
-  const tonicPitch = noteToPitchClass(tonic);
-  const steps = mode === "major" ? MAJOR_STEPS : mode === "naturalMinor" ? NATURAL_MINOR_STEPS : HARMONIC_MINOR_STEPS;
-  const chords = steps.map((_, degree) => makeChord(tonicPitch, degree, steps, notation));
-  const relative = getRelativeKey(pitchClassToNote(tonicPitch), mode === "major" ? "major" : "minor");
+  const normalizedTonic = Note.pitchClass(normalizeNote(tonic));
+  if (!normalizedTonic) throw new RangeError(`Nota musical inválida: ${tonic}`);
+  const keyData = mode === "major" ? Key.majorKey(normalizedTonic) : Key.minorKey(normalizedTonic);
+  const scaleName = mode === "major" ? "major" : mode === "naturalMinor" ? "natural minor" : "harmonic minor";
+  const tonalScale = Scale.get(`${normalizedTonic} ${scaleName}`);
+  const triads = mode === "major"
+    ? Key.majorKey(normalizedTonic).triads
+    : mode === "naturalMinor"
+      ? Key.minorKey(normalizedTonic).natural.triads
+      : Key.minorKey(normalizedTonic).harmonic.triads;
+  const scaleNotes = tonalScale.notes;
+  const tonicPitch = noteToPitchClass(normalizedTonic);
+  const chords: ChordDegree[] = triads.map((chordName, degree) => {
+    const chord = Chord.get(chordName);
+    const chordNotes = chord.notes.length ? chord.notes : scaleNotes.filter((_, index) => index % 2 === degree % 2).slice(0, 3);
+    const notePitches = chordNotes.slice(0, 3).map(note => Note.get(note).chroma ?? 0);
+    const rootPitch = Note.get(chord.tonic || chordNotes[0] || normalizedTonic).chroma ?? tonicPitch;
+    const intervals = notePitches.map(pitch => (pitch - rootPitch + 12) % 12);
+    const quality = chordQuality(intervals);
+    const numeral = romanNumeral(degree, quality);
+    const root = pitchClassToNote(rootPitch, notation);
+    const notes = chordNotes.slice(0, 3).map(note => pitchClassToNote(Note.get(note).chroma ?? 0, notation));
+    const suffix = quality === "minor" ? "m" : quality === "diminished" ? "°" : quality === "augmented" ? "+" : "";
+    return {
+      degree: `${degree + 1}º`,
+      degreeNumber: degree + 1,
+      numeral,
+      name: `${root}${suffix}`,
+      root,
+      quality,
+      notes,
+      intervals
+    };
+  });
+  const relative = getRelativeKey(normalizedTonic, mode === "major" ? "major" : "minor");
   const modeName = mode === "major" ? "Maior" : mode === "naturalMinor" ? "Menor Natural" : "Menor Harmônica";
   return {
     tonic: pitchClassToNote(tonicPitch, notation),
