@@ -156,16 +156,19 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       else candidateRef.current.key = candidate;
       const stable = candidateRef.current;
       if (stable && now - stable.since >= STABILITY_CONFIRM_MS && keyIdentity(previousKeyRef.current) !== stable.id) {
-        const event: ModulationEvent = {
-          id: `${stable.id}-${now}`,
-          from: previousKeyRef.current,
-          to: stable.key,
-          timestamp: now,
-          confidence: stable.key.confidence
-        };
+        const previous = previousKeyRef.current;
         previousKeyRef.current = stable.key;
-        setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
-        callbackRef.current?.(event);
+        if (previous) {
+          const event: ModulationEvent = {
+            id: `${stable.id}-${now}`,
+            from: previous,
+            to: stable.key,
+            timestamp: now,
+            confidence: stable.key.confidence
+          };
+          setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
+          callbackRef.current?.(event);
+        }
       }
     };
     frameRef.current = requestAnimationFrame(tick);
