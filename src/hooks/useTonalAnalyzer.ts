@@ -144,6 +144,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const stop = useCallback((): void => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
+    pitchDetectorRef.current?.reset();
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
     try { sourceRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
