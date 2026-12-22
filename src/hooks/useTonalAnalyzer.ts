@@ -17,6 +17,9 @@ const PRESET_MS: Record<StabilizerPreset, number> = { "2s": 2000, "5s": 5000, "1
 const MIN_MODULATION_CONFIDENCE = 0.2;
 const STABILITY_CONFIRM_MS = 1200;
 const MAX_TIMELINE_EVENTS = 100;
+const TARGET_LOCK_OPTIONS = [15, 30, 60, 90, 120] as const;
+export type TargetLockSeconds = typeof TARGET_LOCK_OPTIONS[number];
+const TARGET_LOCK_STORAGE_KEY = "tonalidadez-target-lock-seconds";
 const ELEMENT_SOURCES = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
 
 export interface UseTonalAnalyzerOptions {
@@ -39,6 +42,8 @@ export interface TonalAnalyzerController extends TonalAnalyzerState {
   toggleLockKey: () => void;
   resetHistory: () => void;
   finalizeNow: () => void;
+  targetLockSeconds: TargetLockSeconds;
+  setTargetLockSeconds: (seconds: TargetLockSeconds) => void;
   calibrationPhase: "listening" | "final";
 }
 
@@ -78,6 +83,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const lastFrameRef = useRef(0);
   const lastAnalysisFrameRef = useRef(0);
   const accumulatedActiveMsRef = useRef(0);
+  const targetLockSecondsRef = useRef<TargetLockSeconds>(90);
+  const [targetLockSeconds, setTargetLockSecondsState] = useState<TargetLockSeconds>(90);
+  const [targetLockStorageReady, setTargetLockStorageReady] = useState(false);
   const lastFrameTimeRef = useRef(0);
   const autoFinalizeTriggeredRef = useRef(false);
   const finalizeCallbackRef = useRef<() => void>(() => undefined);
@@ -170,7 +178,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       lastAnalysisFrameRef.current = time;
       const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000);
       if (!analysis.gated) accumulatedActiveMsRef.current += frameDeltaMs;
-      if (accumulatedActiveMsRef.current >= 90000 && !autoFinalizeTriggeredRef.current) {
+      if (accumulatedActiveMsRef.current >= targetLockSecondsRef.current * 1000 && !autoFinalizeTriggeredRef.current) {
         autoFinalizeTriggeredRef.current = true;
         finalizeCallbackRef.current();
       }
@@ -357,6 +365,24 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     }
   }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
   useEffect(() => {
+    try {
+      const stored = Number(window.localStorage.getItem(TARGET_LOCK_STORAGE_KEY));
+      if (TARGET_LOCK_OPTIONS.includes(stored as TargetLockSeconds)) {
+        const value = stored as TargetLockSeconds;
+        targetLockSecondsRef.current = value;
+        setTargetLockSecondsState(value);
+      }
+    } catch { /* localStorage pode estar indisponível ou bloqueado */ }
+    setTargetLockStorageReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!targetLockStorageReady) return;
+    try { window.localStorage.setItem(TARGET_LOCK_STORAGE_KEY, String(targetLockSeconds)); }
+    catch { /* persistência opcional quando o storage está bloqueado */ }
+  }, [targetLockSeconds, targetLockStorageReady]);
+
+  useEffect(() => {
     void refreshAudioInputDevices();
     const mediaDevices = navigator.mediaDevices;
     const onDeviceChange = (): void => { void refreshAudioInputDevices(); };
@@ -377,6 +403,14 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     historyRef.current = [];
     candidateRef.current = null;
   }, []);
+  const setTargetLockSeconds = useCallback((seconds: TargetLockSeconds): void => {
+    if (!TARGET_LOCK_OPTIONS.includes(seconds)) return;
+    targetLockSecondsRef.current = seconds;
+    setTargetLockSecondsState(seconds);
+    accumulatedActiveMsRef.current = 0;
+    autoFinalizeTriggeredRef.current = false;
+  }, []);
+
   const setNoiseGateDb = useCallback((db: number): void => {
     const safe = Math.max(-60, Math.min(-25, db));
     noiseGateRef.current = safe;
@@ -435,6 +469,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
+    targetLockSeconds, setTargetLockSeconds,
     setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
   };
 }
