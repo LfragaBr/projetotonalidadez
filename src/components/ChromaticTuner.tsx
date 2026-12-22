@@ -1,2 +1,32 @@
-"use client";import type {TunerData} from "@/types/music";
-export default function ChromaticTuner({tuner}:{tuner:TunerData|null}){const cents=tuner?.cents??0;return <section className="rounded-3xl border border-white/10 bg-[#101827] p-5"><h2 className="font-bold">Afinador cromático</h2><div className="mt-3 flex items-end justify-between"><div className="text-4xl font-black">{tuner?.note??"—"}</div><div className="text-right text-sm text-slate-400">{tuner? `${tuner.frequency.toFixed(2)} Hz`:"Sem sinal"}</div></div><div className="relative mt-7 h-16"><div className="absolute left-1/2 top-0 h-12 w-px bg-emerald-300"/><div className="absolute left-0 right-0 top-6 h-1 rounded bg-white/15"/><div className="absolute left-1/2 top-4 h-5 w-1 rounded bg-emerald-300 transition-transform" style={{transform:`translateX(calc(-50% + ${Math.max(-50,Math.min(50,cents))*1.25}%))`}}/><div className="absolute left-0 top-10 text-xs text-slate-500">−50</div><div className="absolute right-0 top-10 text-xs text-slate-500">+50 cents</div></div><p className="text-center text-sm text-slate-400">{cents>0?"+":""}{cents.toFixed(0)} cents · {tuner?.inTune?"Afinado":"Ajuste a afinação"}</p></section>}
+"use client";
+import { useState } from "react";
+import type { AudioInputDevice, TunerData } from "@/types/music";
+import TunerModal from "@/components/TunerModal";
+
+type Props = {
+  tuner: TunerData | null;
+  running: boolean;
+  devices: AudioInputDevice[];
+  selectedDeviceId: string;
+  onSelectDevice: (id: string) => void;
+  onStart: () => void;
+  noiseGateDb: number;
+};
+
+export default function ChromaticTuner({ tuner, running, devices, selectedDeviceId, onSelectDevice, onStart, noiseGateDb }: Props) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <section className="rounded-3xl border border-[#1f2937] bg-[#111827] p-5 shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-bold tracking-widest text-emerald-300">TONALIDADEZ STUDIO</p>
+          <h2 className="mt-1 text-lg font-black">Afinador Cromático &amp; Instrumentos</h2>
+          <p className="mt-1 text-sm text-slate-400">{tuner ? tuner.note + " · " + tuner.frequency.toFixed(2) + " Hz" : "Aguardando nota captada"}</p>
+        </div>
+        <span className={"rounded-full px-3 py-1 text-[10px] font-bold " + (running ? "bg-emerald-400/10 text-emerald-300" : "bg-slate-700/50 text-slate-400")}>{running ? "ÁUDIO ATIVO" : "EM ESPERA"}</span>
+      </div>
+      <button onClick={() => setOpen(true)} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-emerald-300">Abrir Afinador Profissional</button>
+    </section>
+    <TunerModal open={open} onClose={() => setOpen(false)} tuner={tuner} running={running} devices={devices} selectedDeviceId={selectedDeviceId} onSelectDevice={onSelectDevice} onStart={onStart} noiseGateDb={noiseGateDb}/>
+  </>;
+}
