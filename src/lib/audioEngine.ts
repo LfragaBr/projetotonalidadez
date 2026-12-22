@@ -133,12 +133,23 @@ export class TonalidadezAudioEngine {
   private stabilizer = new AdaptiveStabilizer();
   constructor(public mode: AnalysisMode = "hybrid") {}
   analyze(input: Float32Array, sampleRate: number): AudioAnalysis {
-    let samples = input;
-    if (this.mode === "vocal") samples = vocalBandpass(input, sampleRate);
+    const vocalSamples = this.mode === "instrumental" ? null : vocalBandpass(input, sampleRate);
+    const samples = this.mode === "vocal" && vocalSamples ? vocalSamples : input;
     const rms = Math.sqrt(input.reduce((sum, value) => sum + value * value, 0) / Math.max(1, input.length));
-    const chroma = calculateChroma(samples, sampleRate);
+    const instrumentalChroma = calculateChroma(input, sampleRate);
+    const chroma = this.mode === "hybrid" && vocalSamples
+      ? instrumentalChroma.map((value, index) => (value + calculateChroma(vocalSamples, sampleRate)[index]) / 2)
+      : this.mode === "vocal" && vocalSamples
+        ? calculateChroma(vocalSamples, sampleRate)
+        : instrumentalChroma;
     const rawKey = estimateKey(chroma);
-    return { rms, db: 20 * Math.log10(Math.max(rms, 1e-8)), chroma, key: this.stabilizer.push(rawKey), pitch: detectPitch(samples, sampleRate) };
+    return {
+      rms,
+      db: 20 * Math.log10(Math.max(rms, 1e-8)),
+      chroma,
+      key: this.stabilizer.push(rawKey),
+      pitch: detectPitch(samples, sampleRate)
+    };
   }
   reset(): void { this.stabilizer.reset(); }
 }
