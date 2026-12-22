@@ -97,11 +97,16 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const modeRef = useRef<ListeningMode>(initialMode);
   const presetRef = useRef<StabilizerPreset>(initialPreset);
   const lockedRef = useRef(false);
+  const isRunningRef = useRef(false);
+  const sourceTypeRef = useRef<AudioSourceType | null>(null);
+  const startMicrophoneRef = useRef<() => Promise<void>>(async () => undefined);
 
   callbackRef.current = onModulation;
   modeRef.current = listeningMode;
   presetRef.current = stabilizerPreset;
   lockedRef.current = isLocked;
+  isRunningRef.current = isRunning;
+  sourceTypeRef.current = sourceType;
 
   const ensureContext = useCallback(async (): Promise<AudioContext> => {
     if (typeof window === "undefined") throw new Error("A captura de áudio só está disponível no navegador.");
@@ -244,6 +249,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     }
   }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
 
+  startMicrophoneRef.current = startMicrophone;
+
   const connectAudioElement = useCallback(async (element: HTMLAudioElement, type: "url" | "file" = "url"): Promise<void> => {
     stop();
     try {
@@ -281,7 +288,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, [refreshAudioInputDevices]);
 
   useEffect(() => {
-    if (isRunning && sourceType === "microphone") void startMicrophone();
+    if (isRunningRef.current && sourceTypeRef.current === "microphone") void startMicrophoneRef.current();
   }, [selectedAudioInputId]);
 
   const setListeningMode = useCallback((mode: ListeningMode): void => {
@@ -332,6 +339,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, connectAudioElement, stop, setListeningMode,
-    setStabilizerPreset, setMicrophoneGain, toggleLockKey, resetHistory
+    setStabilizerPreset, setMicrophoneGain, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
   };
 }
