@@ -36,7 +36,9 @@ export interface TonalAnalyzerController extends TonalAnalyzerState {
   refreshAudioInputDevices: () => Promise<void>;
   setSelectedAudioInputId: (deviceId: string) => void;
   toggleLockKey: () => void;
-  resetHistory: () => void;\n  finalizeNow: () => void;\n  calibrationPhase: "listening" | "final";
+  resetHistory: () => void;
+  finalizeNow: () => void;
+  calibrationPhase: "listening" | "final";
 }
 
 function toEngineMode(mode: ListeningMode): AnalysisMode {
@@ -72,7 +74,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const streamRef = useRef<MediaStream | null>(null);
   const gainRef = useRef<GainNode | null>(null);
   const frameRef = useRef<number | null>(null);
-  const lastFrameRef = useRef(0);\n  const lastAnalysisFrameRef = useRef(0);
+  const lastFrameRef = useRef(0);
+  const lastAnalysisFrameRef = useRef(0);
   const candidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
   const previousKeyRef = useRef<KeyDetectionResult | null>(null);
   const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
@@ -82,7 +85,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
   const [noiseGateDb, setNoiseGateDbState] = useState(-50);
-  const [signalGated, setSignalGated] = useState(false);\n  const [calibrationPhase, setCalibrationPhase] = useState<"listening" | "final">("listening");
+  const [signalGated, setSignalGated] = useState(false);
+  const [calibrationPhase, setCalibrationPhase] = useState<"listening" | "final">("listening");
   const noiseGateRef = useRef(-50);
   const highpassRef = useRef<BiquadFilterNode | null>(null);
   const lowpassRef = useRef<BiquadFilterNode | null>(null);
@@ -156,7 +160,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
       engine.setStabilizerWindow(PRESET_MS[presetRef.current]);
-      const deltaSeconds = lastAnalysisFrameRef.current > 0 ? Math.max(0, Math.min(0.25, (time - lastAnalysisFrameRef.current) / 1000)) : interval / 1000;\n      lastAnalysisFrameRef.current = time;\n      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), deltaSeconds);\n      setCalibrationPhase(analysis.phase);
+      const deltaSeconds = lastAnalysisFrameRef.current > 0 ? Math.max(0, Math.min(0.25, (time - lastAnalysisFrameRef.current) / 1000)) : interval / 1000;
+      lastAnalysisFrameRef.current = time;
+      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), deltaSeconds);
+      setCalibrationPhase(analysis.phase);
       setSignalGated(analysis.gated);
       analyser.getByteFrequencyData(frequencyBuffer);
       setSpectrum(Array.from(frequencyBuffer));
@@ -352,12 +359,19 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       return next;
     });
   }, [currentKey]);
-  const finalizeNow = useCallback((): void => {\n    const key = engineRef.current?.finalizeNow() ?? null;\n    if (key) { setCurrentKey({ ...key, detectedAt: Date.now() }); setCalibrationPhase("final"); }\n  }, []);\n\n  const resetHistory = useCallback((): void => {
+  const finalizeNow = useCallback((): void => {
+    const key = engineRef.current?.finalizeNow() ?? null;
+    if (key) { setCurrentKey({ ...key, detectedAt: Date.now() }); setCalibrationPhase("final"); }
+  }, []);
+
+  const resetHistory = useCallback((): void => {
     historyRef.current = [];
     candidateRef.current = null;
     previousKeyRef.current = null;
     lockedKeyRef.current = null;
-    engineRef.current?.reset();\n    setCalibrationPhase("listening");\n    lastAnalysisFrameRef.current = 0;
+    engineRef.current?.reset();
+    setCalibrationPhase("listening");
+    lastAnalysisFrameRef.current = 0;
     setCurrentKey(null);
     setSignalGated(false);
     setTuner(null);
