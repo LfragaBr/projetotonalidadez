@@ -4,6 +4,8 @@ export type PitchResult = { frequency: number; midi: number; note: string; cents
 export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null; gated: boolean; phase: "listening" | "final" };
 export const REFERENCE_A4_HZ = 440;
 export const DEFAULT_NOISE_GATE_DB = -50;
+import { isRelativeMajorMinorPair } from "./musicTheory";
+
 const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const MAJOR_PROFILE = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
 const MINOR_PROFILE = [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
@@ -31,6 +33,66 @@ export function calculateChroma(samples:Float32Array,sampleRate:number,fftSize=8
 }
 function scoreKey(chroma:number[],tonicName:string,mode:"major"|"minor"):number{const tonic=NOTE_NAMES.indexOf(tonicName);if(tonic<0)return -1;const profile=mode==="major"?MAJOR_PROFILE:MINOR_PROFILE;return pearson(profile.map((_,i)=>chroma[(i+tonic)%12]),profile)}
 export function estimateKey(chroma:number[]):TonalKey|null{if(chroma.length!==12||chroma.some(v=>!Number.isFinite(v))||chroma.every(v=>v<=0))return null;let best:TonalKey|null=null,second=-Infinity;for(let tonic=0;tonic<12;tonic++)for(const mode of ["major","minor"] as const){const profile=mode==="major"?MAJOR_PROFILE:MINOR_PROFILE,score=pearson(profile.map((_,i)=>chroma[(i+tonic)%12]),profile);if(!best||score>best.score){second=best?.score??-Infinity;best={tonic:NOTE_NAMES[tonic],mode,score,confidence:0}}else if(score>second)second=score}if(!best)return null;best.confidence=Math.max(0.4,Math.min(0.98,0.4+Math.max(0,best.score-second)*2.9));return best}
+
+export interface KeyCandidate {
+  tonic: string;
+  mode: "major" | "minor";
+  score: number;
+  confidence: number;
+}
+
+/**
+ * Aplica o desempate I versus vi somente quando os dois candidatos mais fortes
+ * são tonalidades relativas. Todas as relações são calculadas modulo 12.
+ */
+export function resolveRelativeMajorMinorTie(
+  candidates: KeyCandidate[],
+  chroma: number[],
+  chordCounts: ReadonlyMap<string, number> = new Map(),
+  firstChordRoot?: number,
+  lastChordRoot?: number
+): KeyCandidate | null {
+  if (!candidates.length) return null;
+  const ordered = [...candidates].sort((a, b) => b.score - a.score);
+  if (ordered.length < 2) return ordered[0];
+  const first = ordered[0];
+  const second = ordered[1];
+  const major = first.mode === "major" ? first : second.mode === "major" ? second : null;
+  const minor = first.mode === "minor" ? first : second.mode === "minor" ? second : null;
+  if (!major || !minor) return first;
+  const majorRoot = NOTE_NAMES.indexOf(major.tonic);
+  const minorRoot = NOTE_NAMES.indexOf(minor.tonic);
+  if (majorRoot < 0 || minorRoot < 0 || !isRelativeMajorMinorPair(majorRoot, minorRoot)) return first;
+
+  const count = (root: number, suffixes: string[]): number => suffixes.reduce(
+    (sum, suffix) => sum + (chordCounts.get(NOTE_NAMES[((root % 12) + 12) % 12] + suffix) ?? 0), 0
+  );
+  const majorCadence = count(majorRoot, ["", "7", "maj7"])
+    + count(majorRoot + 5, ["", "7", "maj7"])
+    + count(majorRoot + 7, ["", "7", "maj7"]);
+  const minorCadence = count(minorRoot, ["m", "m7"])
+    + count(majorRoot + 4, ["", "7", "maj7"]);
+  const totalCadence = majorCadence + minorCadence;
+
+  let majorScore = major.score;
+  let minorScore = minor.score;
+  const sensitiveMinor = chroma[((majorRoot + 8) % 12 + 12) % 12] ?? 0;
+  const majorSeventh = chroma[(majorRoot + 11) % 12] ?? 0;
+  if (sensitiveMinor < majorSeventh * 0.45) {
+    minorScore *= 0.75;
+    majorScore *= 1.15;
+  }
+  if (totalCadence > 0) {
+    const cadenceDelta = (majorCadence - minorCadence) / totalCadence;
+    const cadenceAdjustment = 0.12 * cadenceDelta;
+    majorScore += cadenceAdjustment;
+    minorScore -= cadenceAdjustment;
+  }
+  if (firstChordRoot !== undefined && ((firstChordRoot % 12) + 12) % 12 === majorRoot) majorScore += 0.04;
+  if (lastChordRoot !== undefined && ((lastChordRoot % 12) + 12) % 12 === majorRoot) majorScore += 0.06;
+  return majorScore >= minorScore ? { ...major, score: majorScore } : { ...minor, score: minorScore };
+}
+
 export function estimateChord(chroma:number[]):string|null{
  if(chroma.length!==12||chroma.some(v=>!Number.isFinite(v))||Math.max(...chroma)<0.0001)return null;
  const max=Math.max(...chroma),active=chroma.map((v,i)=>({i,v})).filter(x=>x.v>=max*0.28);
@@ -111,26 +173,23 @@ export class TonalidadezAudioEngine{
   for(const [name,count] of this.chordCounts){const root=rootOf(name);if(root>=0)chordEvidence[root]+=count}
   const evidenceTotal=chordEvidence.reduce((sum,v)=>sum+v,0);
   const fused=evidenceTotal>0?combined.map((v,i)=>v*0.75+(chordEvidence[i]/evidenceTotal)*0.25):combined;
-  const base=estimateKey(fused);if(!base)return null;
-  let winner=base,bestScore=base.score;
+  const candidates:KeyCandidate[]=[];
   for(let tonic=0;tonic<12;tonic++)for(const mode of ["major","minor"] as const){
    const tonicName=NOTE_NAMES[tonic],keyScore=scoreKey(fused,tonicName,mode);let cadence=0;
    for(const [edge,count] of this.chordTransitions){const parts=edge.split(" -> "),from=rootOf(parts[0]??""),to=rootOf(parts[1]??"");if(from===(tonic+7)%12&&to===tonic)cadence+=Math.min(3,count)*0.018;if(mode==="major"&&from===(tonic+5)%12&&to===(tonic+7)%12)cadence+=Math.min(3,count)*0.008}
    for(let i=2;i<this.chordRootSequence.length;i++){const a=this.chordRootSequence[i-2],b=this.chordRootSequence[i-1],c=this.chordRootSequence[i];if(a===(tonic+5)%12&&b===(tonic+7)%12&&c===tonic)cadence+=0.035}
-   let score=keyScore+Math.min(0.12,cadence);
-   if(mode==="major"){
-    const relativeMinor=(tonic+9)%12,majorCount=this.chordCounts.get(tonicName)??0,minorCount=this.chordCounts.get(NOTE_NAMES[relativeMinor]+"m")??0;
-    const dominant=NOTE_NAMES[(tonic+7)%12],dominantCount=(this.chordCounts.get(dominant)??0)+(this.chordCounts.get(dominant+"7")??0);
-    const firstRoot=this.chordRootSequence[0],lastRoot=this.chordRootSequence[this.chordRootSequence.length-1];
-    const phraseBonus=(firstRoot===tonic?0.035:0)+(lastRoot===tonic?0.065:0);
-    const majorEvidence=majorCount+dominantCount*0.65+phraseBonus*10;
-    const minorDominant=NOTE_NAMES[(relativeMinor+7)%12],minorDominantCount=(this.chordCounts.get(minorDominant)??0)+(this.chordCounts.get(minorDominant+"7")??0);
-    const dSharpEnergy=combined[NOTE_NAMES.indexOf("D#")],minorEvidence=minorCount+minorDominantCount*0.75+(dSharpEnergy>0.08?2:0);
-    if(majorCount+minorCount+dominantCount+minorDominantCount>0){const balance=(majorEvidence-minorEvidence)/Math.max(1,majorEvidence+minorEvidence);score+=Math.max(-0.12,Math.min(0.12,balance*0.12))}
-   }
-   if(score>bestScore){bestScore=score;winner={tonic:tonicName,mode,score:keyScore,confidence:base.confidence}}
+   candidates.push({tonic:tonicName,mode,score:keyScore+Math.min(0.12,cadence),confidence:0});
   }
-  this.finalizedKey=winner;this.stableKey=winner;return this.finalizedKey;
+  const winner=resolveRelativeMajorMinorTie(
+   candidates,
+   fused,
+   this.chordCounts,
+   this.chordRootSequence[0],
+   this.chordRootSequence[this.chordRootSequence.length-1]
+  );
+  if(!winner)return null;
+  this.finalizedKey={...winner,confidence:Math.max(0.4,Math.min(0.98,0.4+Math.max(0,winner.score-candidates.sort((a,b)=>b.score-a.score)[1]?.score??0)*2.9))};
+  this.stableKey=this.finalizedKey;return this.finalizedKey;
  }
  finalizeNow():TonalKey|null{return this.finalize()}
  private smoothedChord(now:number):string|null{this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);if(!this.chordFrames.length)return null;const avg=Array(12).fill(0) as number[];for(const frame of this.chordFrames)for(let i=0;i<12;i++)avg[i]+=frame.chroma[i]/this.chordFrames.length;return estimateChord(avg)}
