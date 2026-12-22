@@ -69,7 +69,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const gainRef = useRef<GainNode | null>(null);
   const frameRef = useRef<number | null>(null);
   const lastFrameRef = useRef(0);
-  const startedAtRef = useRef(0);
   const candidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
   const previousKeyRef = useRef<KeyDetectionResult | null>(null);
   const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
@@ -172,7 +171,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       }
     };
     frameRef.current = requestAnimationFrame(tick);
-    startedAtRef.current = performance.now();
     setSourceType(type);
     setIsRunning(true);
     setError(null);
