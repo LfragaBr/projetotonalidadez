@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Chord, Key, Note, Scale } from "tonal";
 import { generateHarmonicField } from "./musicTheory";
 import { fft, estimateKey, estimateChord, detectPitch, calculateHpcp, HPCP_CONFIG, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
+import { ProfessionalPitchDetector } from "./pitchDetector";
 
 describe("audio engine primitives", () => {
   it("transforms a unit impulse", () => {
