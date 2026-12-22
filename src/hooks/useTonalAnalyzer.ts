@@ -164,9 +164,15 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
       engine.setStabilizerWindow(PRESET_MS[presetRef.current]);
-      const deltaSeconds = lastAnalysisFrameRef.current > 0 ? Math.max(0, Math.min(0.25, (time - lastAnalysisFrameRef.current) / 1000)) : interval / 1000;
+      const frameDeltaMs = lastFrameTimeRef.current > 0 ? Math.max(0, Math.min(250, time - lastFrameTimeRef.current)) : interval;
+      lastFrameTimeRef.current = time;
       lastAnalysisFrameRef.current = time;
-      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), deltaSeconds);
+      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000);
+      if (!analysis.gated) accumulatedActiveMsRef.current += frameDeltaMs;
+      if (accumulatedActiveMsRef.current >= 90000 && !autoFinalizeTriggeredRef.current) {
+        autoFinalizeTriggeredRef.current = true;
+        finalizeCallbackRef.current();
+      }
       setCalibrationPhase(analysis.phase);
       setSignalGated(analysis.gated);
       analyser.getByteFrequencyData(frequencyBuffer);
@@ -366,8 +372,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, [currentKey]);
   const finalizeNow = useCallback((): void => {
     const key = engineRef.current?.finalizeNow() ?? null;
-    if (key) { setCurrentKey({ ...key, detectedAt: Date.now() }); setCalibrationPhase("final"); }
+    if (key) { setCurrentKey({ ...key, detectedAt: Date.now() }); setCalibrationPhase("final"); autoFinalizeTriggeredRef.current = true; }
   }, []);
+
+  finalizeCallbackRef.current = finalizeNow;
 
   const resetHistory = useCallback((): void => {
     historyRef.current = [];
@@ -377,6 +385,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     engineRef.current?.reset();
     setCalibrationPhase("listening");
     lastAnalysisFrameRef.current = 0;
+    accumulatedActiveMsRef.current = 0;
+    lastFrameTimeRef.current = 0;
+    autoFinalizeTriggeredRef.current = false;
     accumulatedActiveMsRef.current = 0;
     lastFrameTimeRef.current = 0;
     autoFinalizeTriggeredRef.current = false;
