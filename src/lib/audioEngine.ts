@@ -2,7 +2,7 @@ export type AnalysisMode = "instrumental" | "vocal" | "hybrid";
 export type TonalKey = { tonic: string; mode: "major" | "minor"; score: number; confidence: number };
 export type PitchResult = { frequency: number; midi: number; note: string; cents: number; clarity: number };
 export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null; gated: boolean; phase: "listening" | "final" };
-import { Chord, Note } from "tonal";
+import { Chord } from "tonal";
 import { isRelativeMajorMinorPair } from "./musicTheory";
 
 export const REFERENCE_A4_HZ = 440;
@@ -214,8 +214,9 @@ export class TonalidadezAudioEngine{
   return{rms,db,chroma,key:this.finalizedKey,pitch:detectPitch(pitchSamples,sampleRate),chord,gated:false,phase:this.finalizedKey?"final":"listening"};
  }
  private finalize():TonalKey|null{
-  const total=this.hpcpAccumulator.reduce((sum,v)=>sum+v,0);if(total<=1e-12)return null;
-  const combined=this.hpcpAccumulator.map(v=>v/total),chordEvidence=Array(12).fill(0) as number[];
+  const averagedHpcp=this.hpcpAccumulator.map(v=>v/Math.max(this.hpcpAccumulatedSeconds,1e-9));
+  const total=averagedHpcp.reduce((sum,v)=>sum+v,0);if(total<=1e-12)return null;
+  const combined=averagedHpcp.map(v=>v/total),chordEvidence=Array(12).fill(0) as number[];
   const rootOf=(name:string):number=>{const match=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(name);return match?NOTE_NAMES.indexOf(match[1]):-1};
   for(const [name,count] of this.chordCounts){const root=rootOf(name);if(root>=0)chordEvidence[root]+=count}
   const evidenceTotal=chordEvidence.reduce((sum,v)=>sum+v,0);
