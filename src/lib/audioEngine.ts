@@ -98,7 +98,7 @@ export class TonalidadezAudioEngine{
   this.chordFrames.push({at:now,chroma});this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);
   const chord=this.smoothedChord(now);
   if(aboveGate&&chord&&!chord.startsWith("Nota:")&&now-this.lastSequenceChordAt>=180){
-   if(chord!==this.previousSequenceChord){this.chordCounts.set(chord,(this.chordCounts.get(chord)??0)+1);if(this.previousSequenceChord){const edge=this.previousSequenceChord+" -> "+chord;this.chordTransitions.set(edge,(this.chordTransitions.get(edge)??0)+1)}this.previousSequenceChord=chord;this.lastSequenceChordAt=now}
+   if(chord!==this.previousSequenceChord){this.chordCounts.set(chord,(this.chordCounts.get(chord)??0)+1);const rootMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(chord);if(rootMatch)this.chordRootSequence.push(NOTE_NAMES.indexOf(rootMatch[1]));if(this.chordRootSequence.length>128)this.chordRootSequence.shift();if(this.previousSequenceChord){const edge=this.previousSequenceChord+" -> "+chord;this.chordTransitions.set(edge,(this.chordTransitions.get(edge)??0)+1)}this.previousSequenceChord=chord;this.lastSequenceChordAt=now}
   }
   if(!this.finalizedKey&&this.activeAudioSeconds>=90)this.finalize();
   return{rms,db,chroma,key:this.finalizedKey,pitch:detectPitch(pitchSamples,sampleRate),chord,gated:false,phase:this.finalizedKey?"final":"listening"};
@@ -106,12 +106,12 @@ export class TonalidadezAudioEngine{
  private finalize():TonalKey|null{
   const total=this.tonalEma.reduce((sum,v)=>sum+v,0);if(total<=1e-12)return null;
   const combined=this.tonalEma.map(v=>v/total),chordEvidence=Array(12).fill(0) as number[];
-  for(const [name,count] of this.chordCounts){const root=NOTE_NAMES.findIndex(note=>name.startsWith(note));if(root>=0)chordEvidence[root]+=count}
+  for(const [name,count] of this.chordCounts){const match=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(name);const root=match?NOTE_NAMES.indexOf(match[1]):-1;if(root>=0)chordEvidence[root]+=count}
   const evidenceTotal=chordEvidence.reduce((sum,v)=>sum+v,0);
   const fused=evidenceTotal>0?combined.map((v,i)=>v*0.75+(chordEvidence[i]/evidenceTotal)*0.25):combined;
-  const candidate=estimateKey(fused);if(candidate){this.finalizedKey=candidate;this.stableKey=candidate}return this.finalizedKey;
+  const base=estimateKey(fused);if(!base)return null;let winner=base,bestScore=base.score;for(let tonic=0;tonic<12;tonic++)for(const mode of ["major","minor"] as const){const keyScore=scoreKey(fused,NOTE_NAMES[tonic],mode);let cadence=0;for(const [edge,count] of this.chordTransitions){const parts=edge.split(" -> "),fromMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(parts[0]??""),toMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(parts[1]??"");if(!fromMatch||!toMatch)continue;const from=NOTE_NAMES.indexOf(fromMatch[1]),to=NOTE_NAMES.indexOf(toMatch[1]);if(from===(tonic+7)%12&&to===tonic)cadence+=Math.min(3,count)*0.018}for(let i=2;i<this.chordRootSequence.length;i++){const a=this.chordRootSequence[i-2],b=this.chordRootSequence[i-1],c=this.chordRootSequence[i];if(a===(tonic+5)%12&&b===(tonic+7)%12&&c===tonic)cadence+=0.035}const combinedScore=keyScore+Math.min(0.12,cadence);if(combinedScore>bestScore){bestScore=combinedScore;winner={tonic:NOTE_NAMES[tonic],mode,score:keyScore,confidence:base.confidence}}}this.finalizedKey=winner;this.stableKey=winner;return this.finalizedKey;
  }
  finalizeNow():TonalKey|null{return this.finalize()}
  private smoothedChord(now:number):string|null{this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);if(!this.chordFrames.length)return null;const avg=Array(12).fill(0) as number[];for(const frame of this.chordFrames)for(let i=0;i<12;i++)avg[i]+=frame.chroma[i]/this.chordFrames.length;return estimateChord(avg)}
- reset():void{this.tonalEma.fill(0);this.chordFrames=[];this.stableKey=null;this.challenger=null;this.lastSignalAt=0;this.activeAudioSeconds=0;this.finalizedKey=null;this.chordCounts.clear();this.chordTransitions.clear();this.previousSequenceChord=null;this.lastSequenceChordAt=0}
+ reset():void{this.tonalEma.fill(0);this.chordFrames=[];this.stableKey=null;this.challenger=null;this.lastSignalAt=0;this.activeAudioSeconds=0;this.finalizedKey=null;this.chordCounts.clear();this.chordTransitions.clear();this.previousSequenceChord=null;this.chordRootSequence=[];this.lastSequenceChordAt=0}
 }
