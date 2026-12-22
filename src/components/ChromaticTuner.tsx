@@ -12,23 +12,23 @@ type Props = {
   onSelectDevice: (id: string) => void;
   onStart: () => void;
   noiseGateDb: number;
+  error: string | null;
 };
 
-export default function ChromaticTuner({ tuner, running, microphoneActive, devices, selectedDeviceId, onSelectDevice, onStart, noiseGateDb }: Props) {
+export default function ChromaticTuner(props: Props) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return <>
-    <section className="rounded-3xl border border-[#1f2937] bg-[#111827] p-5 shadow-lg">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-xs font-bold tracking-widest text-emerald-300">TONALIDADEZ STUDIO</p>
-          <h2 className="mt-1 text-lg font-black">Afinador Cromático &amp; Instrumentos</h2>
-          <p className="mt-1 text-sm text-slate-400">{tuner ? tuner.note + " · " + tuner.frequency.toFixed(2) + " Hz" : "Aguardando nota captada"}</p>
-        </div>
-        <span className={"rounded-full px-3 py-1 text-[10px] font-bold " + (running ? "bg-emerald-400/10 text-emerald-300" : "bg-slate-700/50 text-slate-400")}>{running ? "ÁUDIO ATIVO" : "EM ESPERA"}</span>
-      </div>
-      <button onClick={() => setOpen(true)} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-emerald-300">Afinador Cromático · Abrir Afinador Profissional</button>
-    </section>
-    <TunerModal open={open} onClose={close} tuner={tuner} running={running} microphoneActive={microphoneActive} devices={devices} selectedDeviceId={selectedDeviceId} onSelectDevice={onSelectDevice} onStart={onStart} noiseGateDb={noiseGateDb}/>
+    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}
+      className="inline-flex items-center gap-2 rounded-xl border border-violet-400/30 bg-[#17152a] px-4 py-3 text-sm font-bold text-violet-100 shadow-sm transition hover:border-emerald-400/60 hover:bg-[#201d38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+      <svg viewBox="0 0 24 24" className="h-5 w-5 text-emerald-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>
+      </svg>
+      <span>Afinador</span>
+      {props.tuner && <span className="hidden border-l border-white/10 pl-2 text-xs font-medium text-emerald-300 sm:inline">{props.tuner.note}</span>}
+    </button>
+    <TunerModal open={open} onClose={close} tuner={props.tuner} running={props.running}
+      microphoneActive={props.microphoneActive} devices={props.devices} selectedDeviceId={props.selectedDeviceId}
+      onSelectDevice={props.onSelectDevice} onStart={props.onStart} noiseGateDb={props.noiseGateDb} error={props.error}/>
   </>;
 }
