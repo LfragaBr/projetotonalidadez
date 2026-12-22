@@ -1,0 +1,272 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { TonalidadezAudioEngine, type AnalysisMode, type AudioAnalysis } from "@/lib/audioEngine";
+import type {
+  AudioSourceType,
+  KeyDetectionResult,
+  ListeningMode,
+  ModulationEvent,
+  StabilizerPreset,
+  TonalAnalyzerState,
+  TunerData
+} from "@/types/music";
+
+const PRESET_MS: Record<StabilizerPreset, number> = { "2s": 2000, "5s": 5000, "10s": 10000 };
+const MIN_MODULATION_CONFIDENCE = 0.2;
+const STABILITY_CONFIRM_MS = 1200;
+const MAX_TIMELINE_EVENTS = 100;
+const ELEMENT_SOURCES = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
+
+export interface UseTonalAnalyzerOptions {
+  targetFps?: number;
+  initialMode?: ListeningMode;
+  initialPreset?: StabilizerPreset;
+  onModulation?: (event: ModulationEvent) => void;
+}
+export interface TonalAnalyzerController extends TonalAnalyzerState {
+  startMicrophone: () => Promise<void>;
+  connectAudioElement: (element: HTMLAudioElement, sourceType?: "url" | "file") => Promise<void>;
+  stop: () => void;
+  setListeningMode: (mode: ListeningMode) => void;
+  setStabilizerPreset: (preset: StabilizerPreset) => void;
+  setMicrophoneGain: (gain: number) => void;
+  toggleLockKey: () => void;
+  resetHistory: () => void;
+}
+
+function toEngineMode(mode: ListeningMode): AnalysisMode {
+  return mode === "vocal" ? "vocal" : mode === "instrumental" ? "instrumental" : "hybrid";
+}
+function errorMessage(error: unknown): string {
+  if (error instanceof DOMException) {
+    if (error.name === "NotAllowedError" || error.name === "SecurityError") return "Permissão para usar o microfone negada. Autorize o acesso nas configurações do navegador.";
+    if (error.name === "NotFoundError") return "Nenhum microfone foi encontrado neste dispositivo.";
+    if (error.name === "NotReadableError") return "O microfone está ocupado por outro aplicativo ou indisponível.";
+  }
+  return error instanceof Error ? error.message : "Não foi possível iniciar a captura de áudio.";
+}
+function keyIdentity(key: KeyDetectionResult | null): string | null {
+  return key ? `${key.tonic}:${key.mode}` : null;
+}
+function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; tuner: TunerData | null } {
+  const key = result.key ? { ...result.key, detectedAt: Date.now() } : null;
+  const tuner = result.pitch ? {
+    ...result.pitch,
+    cents: Math.max(-50, Math.min(50, result.pitch.cents)),
+    inTune: Math.abs(result.pitch.cents) <= 5
+  } : null;
+  return { key, tuner };
+}
+
+export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAnalyzerController {
+  const { targetFps = 24, initialMode = "hybrid", initialPreset = "5s", onModulation } = options;
+  const engineRef = useRef<TonalidadezAudioEngine | null>(null);
+  const contextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceRef = useRef<AudioNode | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const gainRef = useRef<GainNode | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const lastFrameRef = useRef(0);
+  const startedAtRef = useRef(0);
+  const candidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
+  const previousKeyRef = useRef<KeyDetectionResult | null>(null);
+  const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
+  const historyRef = useRef<Array<{ key: string; at: number }>>([]);
+  const callbackRef = useRef(onModulation);
+  const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
+  const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
+  const [microphoneGain, setMicrophoneGainState] = useState(1);
+  const [isRunning, setIsRunning] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+  const [currentKey, setCurrentKey] = useState<KeyDetectionResult | null>(null);
+  const [tuner, setTuner] = useState<TunerData | null>(null);
+  const [levels, setLevels] = useState({ rms: 0, db: -100 });
+  const [chroma, setChroma] = useState<number[]>(Array(12).fill(0));
+  const [modulationTimeline, setModulationTimeline] = useState<ModulationEvent[]>([]);
+  const [sourceType, setSourceType] = useState<AudioSourceType | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  callbackRef.current = onModulation;
+
+  const ensureContext = useCallback(async (): Promise<AudioContext> => {
+    if (typeof window === "undefined") throw new Error("A captura de áudio só está disponível no navegador.");
+    const context = contextRef.current ?? new AudioContext();
+    contextRef.current = context;
+    if (context.state === "suspended") await context.resume();
+    return context;
+  }, []);
+
+  const stop = useCallback((): void => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    try { sourceRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
+    try { gainRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
+    sourceRef.current = null;
+    gainRef.current = null;
+    analyserRef.current = null;
+    setIsRunning(false);
+    setSourceType(null);
+  }, []);
+
+  const startAnalysisLoop = useCallback((type: AudioSourceType): void => {
+    const context = contextRef.current;
+    const analyser = analyserRef.current;
+    if (!context || !analyser) return;
+    const buffer = new Float32Array(analyser.fftSize);
+    const interval = 1000 / Math.max(8, Math.min(60, targetFps));
+    const tick = (time: number): void => {
+      frameRef.current = requestAnimationFrame(tick);
+      if (time - lastFrameRef.current < interval) return;
+      lastFrameRef.current = time;
+      analyser.getFloatTimeDomainData(buffer);
+      const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
+      engine.mode = toEngineMode(listeningMode);
+      const analysis = engine.analyze(buffer, context.sampleRate);
+      const mapped = mapAnalysis(analysis);
+      setLevels({ rms: analysis.rms, db: analysis.db });
+      setChroma(analysis.chroma);
+      setTuner(mapped.tuner);
+      const candidate = mapped.key;
+      if (!candidate || candidate.confidence < MIN_MODULATION_CONFIDENCE) return;
+      const id = keyIdentity(candidate);
+      if (isLocked) {
+        if (lockedKeyRef.current) setCurrentKey(lockedKeyRef.current);
+        return;
+      }
+      const now = Date.now();
+      const history = historyRef.current.filter(item => now - item.at <= PRESET_MS[stabilizerPreset]);
+      history.push({ key: id ?? "", at: now });
+      historyRef.current = history;
+      const counts = new Map<string, number>();
+      for (const item of history) counts.set(item.key, (counts.get(item.key) ?? 0) + 1);
+      const winner = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (!winner || winner[0] !== id || winner[1] < Math.max(2, Math.floor(history.length * 0.55))) return;
+      setCurrentKey(candidate);
+      if (candidateRef.current?.id !== id) candidateRef.current = { id: id ?? "", since: now, key: candidate };
+      else candidateRef.current.key = candidate;
+      const stable = candidateRef.current;
+      if (stable && now - stable.since >= STABILITY_CONFIRM_MS && keyIdentity(previousKeyRef.current) !== stable.id) {
+        const event: ModulationEvent = {
+          id: `${stable.id}-${now}`,
+          from: previousKeyRef.current,
+          to: stable.key,
+          timestamp: now,
+          confidence: stable.key.confidence
+        };
+        previousKeyRef.current = stable.key;
+        setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
+        callbackRef.current?.(event);
+      }
+    };
+    frameRef.current = requestAnimationFrame(tick);
+    startedAtRef.current = performance.now();
+    setSourceType(type);
+    setIsRunning(true);
+    setError(null);
+  }, [isLocked, listeningMode, stabilizerPreset, targetFps]);
+
+  const startMicrophone = useCallback(async (): Promise<void> => {
+    stop();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      streamRef.current = stream;
+      const context = await ensureContext();
+      const source = context.createMediaStreamSource(stream);
+      const gain = context.createGain();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 4096;
+      analyser.smoothingTimeConstant = 0;
+      gain.gain.value = microphoneGain;
+      source.connect(gain);
+      gain.connect(analyser);
+      sourceRef.current = source;
+      gainRef.current = gain;
+      analyserRef.current = analyser;
+      startAnalysisLoop("microphone");
+    } catch (cause) {
+      stop();
+      setError(errorMessage(cause));
+    }
+  }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
+
+  const connectAudioElement = useCallback(async (element: HTMLAudioElement, type: "url" | "file" = "url"): Promise<void> => {
+    stop();
+    try {
+      const context = await ensureContext();
+      let source = ELEMENT_SOURCES.get(element);
+      if (!source) {
+        source = context.createMediaElementSource(element);
+        ELEMENT_SOURCES.set(element, source);
+      } else if (source.context !== context) {
+        throw new Error("Este elemento de áudio já está conectado a outro AudioContext. Recarregue o elemento antes de reconectar.");
+      }
+      const gain = context.createGain();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 4096;
+      analyser.smoothingTimeConstant = 0;
+      gain.gain.value = microphoneGain;
+      source.connect(gain);
+      gain.connect(analyser);
+      analyser.connect(context.destination);
+      sourceRef.current = source;
+      gainRef.current = gain;
+      analyserRef.current = analyser;
+      startAnalysisLoop(type);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }, [ensureContext, microphoneGain, startAnalysisLoop, stop]);
+
+  const setListeningMode = useCallback((mode: ListeningMode): void => {
+    setListeningModeState(mode);
+    if (engineRef.current) engineRef.current.mode = toEngineMode(mode);
+  }, []);
+  const setStabilizerPreset = useCallback((preset: StabilizerPreset): void => {
+    setStabilizerPresetState(preset);
+    historyRef.current = [];
+    candidateRef.current = null;
+  }, []);
+  const setMicrophoneGain = useCallback((gain: number): void => {
+    const safeGain = Math.max(0, Math.min(4, gain));
+    setMicrophoneGainState(safeGain);
+    if (gainRef.current && contextRef.current) gainRef.current.gain.setTargetAtTime(safeGain, contextRef.current.currentTime, 0.015);
+  }, []);
+  const toggleLockKey = useCallback((): void => {
+    setIsLocked(previous => {
+      const next = !previous;
+      if (next) lockedKeyRef.current = currentKey;
+      else lockedKeyRef.current = null;
+      return next;
+    });
+  }, [currentKey]);
+  const resetHistory = useCallback((): void => {
+    historyRef.current = [];
+    candidateRef.current = null;
+    previousKeyRef.current = null;
+    lockedKeyRef.current = null;
+    engineRef.current?.reset();
+    setCurrentKey(null);
+    setTuner(null);
+    setChroma(Array(12).fill(0));
+    setLevels({ rms: 0, db: -100 });
+    setModulationTimeline([]);
+    setIsLocked(false);
+  }, []);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    void contextRef.current?.close();
+  }, []);
+
+  return {
+    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain,
+    currentKey, tuner, levels, chroma, modulationTimeline, sourceType, error,
+    startMicrophone, connectAudioElement, stop, setListeningMode,
+    setStabilizerPreset, setMicrophoneGain, toggleLockKey, resetHistory
+  };
+}
