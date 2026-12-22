@@ -43,18 +43,27 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (youtubeApiPromise) return youtubeApiPromise;
   youtubeApiPromise = new Promise<YouTubeApi>((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      if (error) reject(error);
+      else if (window.YT?.Player) resolve(window.YT);
+      else reject(new Error("A API do YouTube não ficou disponível."));
+    };
+    const timeout = window.setTimeout(() => finish(new Error("O player do YouTube demorou para responder. Verifique a conexão e tente novamente.")), 15000);
     const previous = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
-      previous?.();
-      if (window.YT?.Player) resolve(window.YT);
-      else reject(new Error("A API do YouTube não ficou disponível."));
+      try { previous?.(); } catch { /* callback externo não pode interromper a inicialização */ }
+      finish();
     };
     const existing = document.querySelector<HTMLScriptElement>('script[src="https://www.youtube.com/iframe_api"]');
     if (!existing) {
       const script = document.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.async = true;
-      script.onerror = () => reject(new Error("Não foi possível carregar o player oficial do YouTube."));
+      script.onerror = () => finish(new Error("Não foi possível carregar o player oficial do YouTube."));
       document.head.appendChild(script);
     }
   }).catch(error => {
@@ -280,8 +289,10 @@ export default function AudioSourcePanel(p: Props) {
 
   function togglePlayback() {
     if (isYouTubeRef.current && playerRef.current) {
-      if (playing) playerRef.current.pauseVideo(); else playerRef.current.playVideo();
-      setPlaying(!playing);
+      try {
+        if (playing) playerRef.current.pauseVideo(); else playerRef.current.playVideo();
+        setPlaying(!playing);
+      } catch { setNotice("O player do YouTube ainda não está pronto. Aguarde alguns segundos e tente novamente."); }
       return;
     }
     const element = audio.current;
@@ -294,9 +305,11 @@ export default function AudioSourcePanel(p: Props) {
 
   function seek(value: number) {
     const next = Math.max(0, Math.min(duration || 0, value));
-    if (isYouTubeRef.current && playerRef.current) playerRef.current.seekTo(next, true);
-    else if (audio.current) audio.current.currentTime = next;
-    setCurrentTime(next);
+    try {
+      if (isYouTubeRef.current && playerRef.current) playerRef.current.seekTo(next, true);
+      else if (audio.current) audio.current.currentTime = next;
+      setCurrentTime(next);
+    } catch { setNotice("Não foi possível avançar o player neste momento. Tente novamente."); }
   }
 
   return <section className="rounded-3xl border border-white/10 bg-[#101827] p-5">
