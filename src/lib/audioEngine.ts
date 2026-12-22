@@ -1,7 +1,7 @@
 export type AnalysisMode = "instrumental" | "vocal" | "hybrid";
 export type TonalKey = { tonic: string; mode: "major" | "minor"; score: number; confidence: number };
 export type PitchResult = { frequency: number; midi: number; note: string; cents: number; clarity: number };
-export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null };
+export type AudioAnalysis = { rms: number; db: number; chroma: number[]; key: TonalKey | null; pitch: PitchResult | null; chord: string | null };
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -92,6 +92,27 @@ export function estimateKey(chroma: number[]): TonalKey | null {
   return { tonic: NOTE_NAMES[best.tonic], mode: best.mode, score: best.score, confidence: Math.max(0, Math.min(1, (best.score - second.score) / (Math.abs(best.score) + 0.05))) };
 }
 
+
+/** Estimates the most plausible triad/seventh chord from a normalized 12-bin chroma vector. */
+export function estimateChord(chroma: number[]): string | null {
+  if (chroma.length !== 12 || Math.max(...chroma) < 0.0001) return null;
+  const templates: Array<{ suffix: string; intervals: number[] }> = [
+    { suffix: "", intervals: [0, 4, 7] }, { suffix: "m", intervals: [0, 3, 7] },
+    { suffix: "dim", intervals: [0, 3, 6] }, { suffix: "aug", intervals: [0, 4, 8] },
+    { suffix: "7", intervals: [0, 4, 7, 10] }, { suffix: "maj7", intervals: [0, 4, 7, 11] },
+    { suffix: "m7", intervals: [0, 3, 7, 10] }, { suffix: "m7b5", intervals: [0, 3, 6, 10] }
+  ];
+  let best: { name: string; score: number } | null = null;
+  for (let root = 0; root < 12; root++) for (const template of templates) {
+    const tones = template.intervals.map(i => (root + i) % 12);
+    const inside = tones.reduce((sum, pc) => sum + chroma[pc], 0) / tones.length;
+    const outside = chroma.reduce((sum, value, pc) => sum + (tones.includes(pc) ? 0 : value), 0) / 12;
+    const score = inside - outside * 0.55;
+    if (!best || score > best.score) best = { name: NOTE_NAMES[root] + template.suffix, score };
+  }
+  return best && best.score > 0.015 ? best.name : null;
+}
+
 export function detectPitch(samples: Float32Array, sampleRate: number, minHz = 55, maxHz = 1200): PitchResult | null {
   const size = samples.length;
   if (size < 512) return null;
@@ -149,7 +170,8 @@ export class TonalidadezAudioEngine {
       db: 20 * Math.log10(Math.max(rms, 1e-8)),
       chroma,
       key: this.stabilizer.push(rawKey),
-      pitch: detectPitch(samples, sampleRate)
+      pitch: detectPitch(samples, sampleRate),
+      chord: estimateChord(chroma)
     };
   }
   reset(): void { this.stabilizer.reset(); }
