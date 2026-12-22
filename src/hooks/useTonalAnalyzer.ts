@@ -81,8 +81,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
   const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
-  const [noiseGateDb, setNoiseGateDbState] = useState(-45);
-  const noiseGateRef = useRef(-45);
+  const [noiseGateDb, setNoiseGateDbState] = useState(-50);
+  const [signalGated, setSignalGated] = useState(false);
+  const noiseGateRef = useRef(-50);
   const highpassRef = useRef<BiquadFilterNode | null>(null);
   const lowpassRef = useRef<BiquadFilterNode | null>(null);
   const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
@@ -136,6 +137,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     lowpassRef.current = null;
     analyserRef.current = null;
     setIsRunning(false);
+    setSignalGated(false);
     setSourceType(null);
   }, []);
 
@@ -155,6 +157,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       engine.mode = toEngineMode(modeRef.current);
       engine.setStabilizerWindow(PRESET_MS[presetRef.current]);
       const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now());
+      setSignalGated(analysis.gated);
       analyser.getByteFrequencyData(frequencyBuffer);
       setSpectrum(Array.from(frequencyBuffer));
       setCurrentChord(analysis.chord);
@@ -356,6 +359,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     lockedKeyRef.current = null;
     engineRef.current?.reset();
     setCurrentKey(null);
+    setSignalGated(false);
     setTuner(null);
     setChroma(Array(12).fill(0));
     setSpectrum([]);
@@ -372,7 +376,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, []);
 
   return {
-    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, audioInputDevices, selectedAudioInputId,
+    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, connectAudioElement, stop, setListeningMode,
     setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
