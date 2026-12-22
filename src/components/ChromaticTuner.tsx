@@ -6,6 +6,7 @@ import TunerModal from "@/components/TunerModal";
 type Props = {
   tuner: TunerData | null;
   running: boolean;
+  microphoneActive: boolean;
   devices: AudioInputDevice[];
   selectedDeviceId: string;
   onSelectDevice: (id: string) => void;
@@ -13,7 +14,7 @@ type Props = {
   noiseGateDb: number;
 };
 
-export default function ChromaticTuner({ tuner, running, devices, selectedDeviceId, onSelectDevice, onStart, noiseGateDb }: Props) {
+export default function ChromaticTuner({ tuner, running, microphoneActive, devices, selectedDeviceId, onSelectDevice, onStart, noiseGateDb }: Props) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return <>
@@ -28,6 +29,6 @@ export default function ChromaticTuner({ tuner, running, devices, selectedDevice
       </div>
       <button onClick={() => setOpen(true)} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-emerald-300">Afinador Cromático · Abrir Afinador Profissional</button>
     </section>
-    <TunerModal open={open} onClose={close} tuner={tuner} running={running} devices={devices} selectedDeviceId={selectedDeviceId} onSelectDevice={onSelectDevice} onStart={onStart} noiseGateDb={noiseGateDb}/>
+    <TunerModal open={open} onClose={close} tuner={tuner} running={running} microphoneActive={microphoneActive} devices={devices} selectedDeviceId={selectedDeviceId} onSelectDevice={onSelectDevice} onStart={onStart} noiseGateDb={noiseGateDb}/>
   </>;
 }
