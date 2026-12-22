@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fft, estimateKey, estimateChord, detectPitch, REFERENCE_A4_HZ, TonalidadezAudioEngine } from "./audioEngine";
+import { fft, estimateKey, estimateChord, detectPitch, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
 
 describe("audio engine primitives", () => {
   it("transforms a unit impulse", () => {
@@ -32,6 +32,48 @@ describe("audio engine primitives", () => {
     expect(engine.analyze(silence, 48000, -50, 200000, 10).phase).toBe("listening");
     expect(engine.analyze(tone, 48000, -50, 200001, 0.25).phase).toBe("final");
   });
+
+  it("resolve universal relative-major ties for all twelve pitch classes", () => {
+    const names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+    const cases = [
+      { major: 0, minor: 9 }, { major: 1, minor: 10 }, { major: 2, minor: 11 },
+      { major: 3, minor: 0 }, { major: 4, minor: 1 }, { major: 5, minor: 2 },
+      { major: 6, minor: 3 }, { major: 7, minor: 4 }, { major: 8, minor: 5 },
+      { major: 9, minor: 6 }, { major: 10, minor: 7 }, { major: 11, minor: 8 }
+    ];
+    for (const { major, minor } of cases) {
+      const chroma = Array(12).fill(0.01);
+      chroma[(major + 11) % 12] = 0.3;
+      chroma[(major + 8) % 12] = 0.02;
+      const chords = new Map<string, number>([
+        [names[major], 5], [names[(major + 5) % 12], 4], [names[(major + 7) % 12], 4],
+        [names[minor] + "m", 2], [names[(major + 4) % 12], 2]
+      ]);
+      const result = resolveRelativeMajorMinorTie([
+        { tonic: names[minor], mode: "minor", score: 0.82, confidence: 0.8 },
+        { tonic: names[major], mode: "major", score: 0.80, confidence: 0.8 }
+      ], chroma, chords, major, major);
+      expect(result?.tonic).toBe(names[major]);
+      expect(result?.mode).toBe("major");
+    }
+  });
+  it.each([
+    ["C", "Am"], ["D", "Bm"], ["G", "Em"], ["A", "F#m"]
+  ])("prefers %s Maior over its relative minor %s", (majorName, minorName) => {
+    const names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+    const major = names.indexOf(majorName);
+    const minor = names.indexOf(minorName.replace("m", ""));
+    const chroma = Array(12).fill(0.01);
+    chroma[(major + 11) % 12] = 0.3;
+    chroma[(major + 8) % 12] = 0.02;
+    const result = resolveRelativeMajorMinorTie([
+      { tonic: minorName.slice(0,-1), mode: "minor", score: 0.83, confidence: 0.8 },
+      { tonic: majorName, mode: "major", score: 0.81, confidence: 0.8 }
+    ], chroma, new Map([[majorName, 5], [names[(major+5)%12], 4], [names[(major+7)%12], 4]]), major, major);
+    expect(result?.tonic).toBe(majorName);
+    expect(result?.mode).toBe("major");
+  });
+
   it("detects a 440 Hz sine", () => {
     const sr = 8000, data = new Float32Array(2048);
     for (let i = 0; i < data.length; i++) data[i] = Math.sin(2 * Math.PI * 440 * i / sr);
