@@ -27,7 +27,7 @@ export default function TunerModal(p: Props) {
   const needleGood = Math.abs(needleCents) <= precision;
   const names:Record<string,string> = { C:"Dó","C#":"Dó♯",D:"Ré","D#":"Ré♯",E:"Mi",F:"Fá","F#":"Fá♯",G:"Sol","G#":"Sol♯",A:"Lá","A#":"Lá♯",B:"Si" };
   const shown = latin ? (names[parts?.[1] ?? ""] ?? parts?.[1] ?? "—") : (parts?.[1] ?? "—");
-  const status = !p.tuner ? "Toque uma nota para começar" : good ? "Afinado!" : cents > 0 ? "Aperte a tarraxa" : "Afrouxe a tarraxa";
+  const status = !p.tuner ? "Toque uma nota para começar" : good ? "Afinado!" : cents > 0 ? "Afrouxe a tarraxa" : "Aperte a tarraxa";
   useEffect(() => { if(!p.open)return; if(!p.running || !p.microphoneActive)p.onStart(); const key=(e:KeyboardEvent)=>{if(e.key==="Escape")p.onClose()}; window.addEventListener("keydown",key); return()=>window.removeEventListener("keydown",key); },[p.open,p.running,p.microphoneActive,p.onStart,p.onClose]);
   useEffect(() => { if(!p.open)return; audio.current = new AudioContext(); return () => { void audio.current?.close(); audio.current=null; }; },[p.open]);
   useEffect(() => { if(tab!==3 || !good || active===null)return; const n=notes[active]; if(!n)return; const timer=window.setTimeout(()=>setChecked(v=>({...v,[n]:true})),1200); return()=>window.clearTimeout(timer); },[tab,good,active,notes]);
