@@ -101,6 +101,7 @@ export default function AudioSourcePanel(p: Props) {
   const [duration, setDuration] = useState(0);
   const [youtubeId, setYoutubeId] = useState<string | null>(null);
   const [playerReady, setPlayerReady] = useState(false);
+  const [audioConnected, setAudioConnected] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const playerHost = useRef<HTMLDivElement>(null);
@@ -118,6 +119,7 @@ export default function AudioSourcePanel(p: Props) {
     displayStreamRef.current = null;
     setYoutubeId(null);
     setPlayerReady(false);
+    setAudioConnected(false);
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
@@ -160,6 +162,7 @@ export default function AudioSourcePanel(p: Props) {
     p.onStop();
     setYoutubeId(id);
     setPlayerReady(false);
+    setAudioConnected(false);
     setBusy(true);
     setNotice("Carregando o player. Autorize o compartilhamento desta guia e marque “Compartilhar áudio da guia” para analisar o som.");
 
@@ -234,11 +237,13 @@ export default function AudioSourcePanel(p: Props) {
         setPlaying(false);
       }, { once: true });
       await p.onConnectStream(audioOnlyStream);
+      setAudioConnected(true);
       await playerPromise;
       setNotice("Áudio da guia conectado. Use os controles para navegar pela música.");
     } catch (cause) {
       displayStreamRef.current?.getTracks().forEach(track => { try { track.stop(); } catch { /* track já encerrada */ } });
       displayStreamRef.current = null;
+      setAudioConnected(false);
       try { p.onStop(); } catch { /* falha ao interromper fonte anterior */ }
       const denied = cause instanceof DOMException && (cause.name === "NotAllowedError" || cause.name === "PermissionDeniedError");
       setNotice(denied
@@ -340,7 +345,7 @@ export default function AudioSourcePanel(p: Props) {
         <div className="flex items-center gap-3"><button onClick={togglePlayback} className="rounded-xl bg-emerald-300 px-5 py-3 font-black text-slate-950">{playing ? "Pause" : "Play"}</button><span className="min-w-[100px] text-xs tabular-nums text-slate-300">{formatTime(currentTime)} / {formatTime(duration)}</span></div>
         <input aria-label="Progresso do áudio" type="range" min="0" max={Math.max(1, duration)} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={e => seek(Number(e.target.value))} className="w-full cursor-pointer accent-emerald-300" />
       </div>}
-      {!youtubeId && <button onClick={() => void captureYouTube()} disabled={busy || !extractYouTubeVideoId(url)} className="w-full rounded-xl border border-emerald-400/30 py-3 text-sm font-bold text-emerald-300 disabled:opacity-40">Conectar áudio do player</button>}
+      {youtubeId && !audioConnected && <button onClick={() => void captureYouTube()} disabled={busy} className="w-full rounded-xl border border-emerald-400/30 py-3 text-sm font-bold text-emerald-300 disabled:opacity-40">Conectar áudio do player</button>}
       <div ref={playerHost} aria-hidden="true" className="pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] overflow-hidden opacity-[0.01]" />
       <p className="text-xs leading-5 text-slate-400">No YouTube, selecione esta guia na janela do navegador e habilite “Compartilhar áudio da guia”. O vídeo permanece oculto. Para arquivos diretos, o áudio é carregado pelo proxy e usa a mesma barra de progresso.</p>
     </div>}
