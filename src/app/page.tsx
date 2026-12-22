@@ -1,16 +1,12 @@
-export default function HomePage() {
-  return (
-    <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-20">
-      <p className="mb-4 text-sm font-semibold tracking-[0.35em] text-tonalidadez-accent">ANÁLISE MUSICAL EM TEMPO REAL</p>
-      <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">TONALIDADEZ</h1>
-      <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-400">
-        Identifique tonalidades, acompanhe o comportamento harmônico e explore a música com precisão.
-      </p>
-      <div className="mt-12 rounded-2xl border border-white/10 bg-tonalidadez-900 p-6">
-        <p className="text-sm text-slate-400">Motor de áudio</p>
-        <p className="mt-2 text-xl font-semibold">Base técnica inicial instalada</p>
-        <p className="mt-2 text-sm text-slate-500">A interface de captura e análise será conectada na Etapa 2.</p>
-      </div>
-    </main>
-  );
-}
+"use client";
+import {useMemo} from "react";
+import {useTonalAnalyzer} from "@/hooks/useTonalAnalyzer";
+import {getRelativeKey} from "@/lib/musicTheory";
+import StageDisplay from "@/components/StageDisplay";
+import AudioSourcePanel from "@/components/AudioSourcePanel";
+import HarmonicFieldCard from "@/components/HarmonicFieldCard";
+import CircleOfFifths from "@/components/CircleOfFifths";
+import ChromaticTuner from "@/components/ChromaticTuner";
+import ModulationTimeline from "@/components/ModulationTimeline";
+import StabilizerControl from "@/components/StabilizerControl";
+export default function HomePage(){const a=useTonalAnalyzer();const relative=useMemo(()=>a.currentKey?getRelativeKey(a.currentKey.tonic,a.currentKey.mode).name:"—",[a.currentKey]);return <main className="min-h-screen bg-[#080b14] px-4 py-6 text-slate-100 sm:px-6 lg:px-8"><div className="mx-auto max-w-7xl"><header className="mb-7 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold tracking-[.3em] text-emerald-300">ANÁLISE MUSICAL EM TEMPO REAL</p><h1 className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">TONALIDADEZ</h1><p className="mt-1 text-sm text-slate-400">Seu palco de análise harmônica</p></div><div className="rounded-full border border-white/10 px-4 py-2 text-xs text-slate-400">DSP · Web Audio · 24 FPS</div></header><div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]"><div className="space-y-5"><StageDisplay keyResult={a.currentKey} relative={relative} locked={a.isLocked} onLock={a.toggleLockKey} db={a.levels.db} tuner={a.tuner} running={a.isRunning}/><AudioSourcePanel running={a.isRunning} error={a.error} gain={a.microphoneGain} mode={a.listeningMode} onStart={()=>void a.startMicrophone()} onStop={a.stop} onGain={a.setMicrophoneGain} onMode={a.setListeningMode} onConnect={(el,type)=>void a.connectAudioElement(el,type)}/><StabilizerControl value={a.stabilizerPreset} onChange={a.setStabilizerPreset}/></div><div className="space-y-5"><HarmonicFieldCard tonic={a.currentKey?.tonic??"C"} detectedMode={a.currentKey?.mode??"major"}/><ChromaticTuner tuner={a.tuner}/><CircleOfFifths tonic={a.currentKey?.tonic??""}/><ModulationTimeline events={a.modulationTimeline} onClear={a.resetHistory}/></div></div><footer className="mt-8 border-t border-white/10 pt-4 text-center text-xs text-slate-600">TONALIDADEZ · Identificação tonal experimental — a precisão depende da qualidade e do conteúdo do áudio.</footer></div></main>}
