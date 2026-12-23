@@ -74,7 +74,6 @@ export default function InstrumentHeadstock({instrument,notes,activeIndex,inTune
   ];
   const wood = instrument===1 ? "url(#maple)" : instrument===2||instrument===4 ? "url(#gloss)" : instrument===3 ? "url(#basswood)" : instrument===5 ? "url(#uke)" : instrument===7 ? "url(#viola)" : "url(#mahogany)";
   const stringColor = (index:number) => activeIndex===index ? (inTune?"#34d399":"#fbbf24") : "#d5dce5";
-  const isAcoustic = instrument===0||instrument===5||instrument===6||instrument===7;
   const trefoil = instrument===3||instrument===4;
   return <div className="mx-auto w-full max-w-[430px] overflow-hidden rounded-2xl border border-slate-700/70 bg-[radial-gradient(ellipse_at_50%_10%,rgba(42,58,74,.4),rgba(5,10,18,.95)_72%)] px-1 py-2">
     <svg viewBox="0 0 390 430" className="mx-auto block h-auto max-h-[490px] w-full" role="img" aria-label={"Headstock anatômico de "+["Violão de seis cordas","Guitarra de seis cordas","Guitarra de sete cordas","Contrabaixo de quatro cordas","Contrabaixo de cinco cordas","Ukulele","Cavaquinho","Viola caipira"][instrument]}>
@@ -107,9 +106,7 @@ export default function InstrumentHeadstock({instrument,notes,activeIndex,inTune
       {notes.map((n,index)=>{
         const peg=pegs.find(p=>p.index===index) ?? pegs[index];
         const same=pegs.filter(p=>p.index===index);
-        const slot=same.indexOf(peg);
         const x= instrument===7 ? 170+index*12 : 166+index*(instrument===2?9:11);
-        const endX=instrument===7?x:x;
         const pegX=peg.side==="left"? (instrument===7?112:instrument===5||instrument===6?112:instrument===0?104:instrument===4?104:100) : (instrument===7?278:instrument===0?286:instrument===4?286:278);
         const active=activeIndex===index;
         const stroke=stringColor(index);
