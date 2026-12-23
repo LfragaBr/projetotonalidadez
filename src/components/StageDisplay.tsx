@@ -3,7 +3,7 @@ import type { KeyDetectionResult, TunerData } from "@/types/music";
 import AudioVisualizer from "@/components/AudioVisualizer";
 import type { TargetLockSeconds } from "@/hooks/useTonalAnalyzer";
 type Props={keyResult:KeyDetectionResult|null;relative:string;db:number;tuner:TunerData|null;running:boolean;chroma:number[];spectrum:number[];currentChord:string|null;noiseGateDb:number;signalGated:boolean;calibrationPhase:"listening"|"final";onFinalize:()=>void;onReset:()=>void;targetLockSeconds:TargetLockSeconds;onTargetLockSecondsChange:(seconds:TargetLockSeconds)=>void};
-export default function StageDisplay({keyResult,relative,db,tuner,running,chroma,spectrum,currentChord,noiseGateDb,signalGated,calibrationPhase,onFinalize,onReset,targetLockSeconds,onTargetLockSecondsChange}:Props){
+export default function StageDisplay({keyResult,relative,db,tuner,running,chroma,currentChord,noiseGateDb,signalGated,calibrationPhase,onFinalize,onReset,targetLockSeconds,onTargetLockSecondsChange}:Props){
  const label=calibrationPhase==="final"?"Tonalidade Cravada": "Ouvindo sequência harmônica...";
  const confidence=Math.round((keyResult?.confidence??0)*100);
  const level=Math.max(0,Math.min(100,(db+60)/60*100));
