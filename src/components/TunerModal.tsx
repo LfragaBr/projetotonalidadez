@@ -33,7 +33,7 @@ const semis: Record<string, number> = { C:0,"C#":1,Db:1,D:2,"D#":3,Eb:3,E:4,F:5,
 function midi(note: string) { const m = /^([A-G](?:#|b)?)(-?\d+)$/.exec(note); return m ? 12 * (Number(m[2]) + 1) + (semis[m[1]] ?? 0) : 69; }
 function hz(note: string, a4: number) { return a4 * Math.pow(2, (midi(note) - 69) / 12); }
 function noteLabel(note: string, latin: boolean) {
-  const match = /^([A-G](?:#|b)?)(-?\\d+)$/.exec(note);
+  const match = /^([A-G](?:#|b)?)(-?\d+)$/.exec(note);
   if (!match) return note;
   const names: Record<string, string> = { C:"Dó", "C#":"Dó♯", Db:"Ré♭", D:"Ré", "D#":"Ré♯", Eb:"Mi♭", E:"Mi", F:"Fá", "F#":"Fá♯", Gb:"Sol♭", G:"Sol", "G#":"Sol♯", Ab:"Lá♭", A:"Lá", "A#":"Lá♯", Bb:"Si♭", B:"Si" };
   return (latin ? (names[match[1]] ?? match[1]) : match[1]) + match[2];
