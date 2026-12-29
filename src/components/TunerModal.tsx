@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AudioInputDevice, TunerData } from "@/types/music";
 import InstrumentHeadstock from "@/components/InstrumentHeadstock";
-import { createPluckedStringBuffer, noteFrequency, type PluckedInstrument } from "@/lib/pluckedStringSynth";
+import { createPluckedStringBuffer, noteFrequency, playInstrumentSample, preloadInstrumentSamples, type PluckedInstrument } from "@/lib/pluckedStringSynth";
 
 type InstrumentConfig = { name:string; notes:readonly string[]; synth:PluckedInstrument };
 const instruments: InstrumentConfig[] = [
@@ -58,27 +58,42 @@ export default function TunerModal(p: Props) {
   const status = !p.tuner || active===null ? "Toque uma corda para começar" : good ? "Afinado!" : cents > 0 ? "Afrouxe a tarraxa ↺" : "Aperte a tarraxa ↻";
   useEffect(() => { if(!p.open)return; const key=(e:KeyboardEvent)=>{if(e.key==="Escape")p.onClose()}; window.addEventListener("keydown",key); return()=>window.removeEventListener("keydown",key); },[p.open,p.onClose]);
   useEffect(() => { if(!p.open)return; audio.current = new AudioContext(); return () => { if(playbackTimer.current!==null)window.clearTimeout(playbackTimer.current); void audio.current?.close(); audio.current=null; }; },[p.open]);
+  useEffect(() => {
+    if(!p.open || !audio.current)return;
+    void preloadInstrumentSamples(audio.current,notes,instruments[instrument].synth);
+  },[p.open,instrument,tuning,notes]);
+
   useEffect(() => { if(tab!==3 || !good || active===null)return; const n=notes[active]; if(!n)return; const timer=window.setTimeout(()=>setChecked(v=>({...v,[n]:true})),1200); return()=>window.clearTimeout(timer); },[tab,good,active,notes]);
   function play(n:string) { if(!sound)return; const c=audio.current; if(!c)return; if(c.state==="suspended")void c.resume(); const o=c.createOscillator(),g=c.createGain(); o.type=wave; o.frequency.value=hz(n,a4); g.gain.setValueAtTime(.0001,c.currentTime); g.gain.exponentialRampToValueAtTime(.14,c.currentTime+.025); g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+1.1); o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+1.15); }
   async function playPlucked(n:string,kind:PluckedInstrument=instruments[instrument].synth) {
     const context=audio.current;
     if(!context)return;
+    p.onPluckStart(1800);
+    if(playbackTimer.current!==null)window.clearTimeout(playbackTimer.current);
+    setPlayingNote(n);
     try {
       if(context.state==="suspended")await context.resume();
-      const buffer=createPluckedStringBuffer(context,n,a4,kind);
-      const source=context.createBufferSource();
-      const gain=context.createGain();
-      source.buffer=buffer;
-      gain.gain.setValueAtTime(0.82,context.currentTime);
-      gain.gain.setTargetAtTime(0.0001,context.currentTime+buffer.duration*0.72,Math.max(0.04,buffer.duration*0.1));
-      source.connect(gain);gain.connect(context.destination);
-      p.onPluckStart(1800);
-      if(playbackTimer.current!==null)window.clearTimeout(playbackTimer.current);
-      setPlayingNote(n);
-      playbackTimer.current=window.setTimeout(()=>setPlayingNote(current=>current===n?null:current),buffer.duration*1000);
-      source.start();
-      source.onended=()=>{source.disconnect();gain.disconnect();};
-    } catch(error) { console.error("Não foi possível reproduzir a corda:",error); }
+      const sampleDuration=await playInstrumentSample(context,n,a4,kind);
+      let playbackDuration:number;
+      if(sampleDuration===false){
+        const buffer=createPluckedStringBuffer(context,n,a4,kind);
+        const source=context.createBufferSource();
+        const gain=context.createGain();
+        source.buffer=buffer;
+        gain.gain.setValueAtTime(0.82,context.currentTime);
+        gain.gain.setTargetAtTime(0.0001,context.currentTime+buffer.duration*0.72,Math.max(0.04,buffer.duration*0.1));
+        source.connect(gain);gain.connect(context.destination);
+        source.start();
+        source.onended=()=>{source.disconnect();gain.disconnect();};
+        playbackDuration=buffer.duration;
+      }else{
+        playbackDuration=sampleDuration;
+      }
+      playbackTimer.current=window.setTimeout(()=>setPlayingNote(current=>current===n?null:current),playbackDuration*1000);
+    } catch(error) {
+      console.error("Não foi possível reproduzir a referência:",error);
+      setPlayingNote(null);
+    }
   }
   const meter = <div className="relative mx-auto h-20 w-full max-w-xl px-5"><div className="absolute inset-x-5 top-8 h-px bg-gradient-to-r from-slate-700 via-slate-400 to-slate-700"/><div className="absolute left-1/2 top-3 h-11 w-px bg-emerald-400/80"/><span className="absolute left-5 top-11 text-xs text-slate-500">♭</span><span className="absolute right-5 top-11 text-xs text-slate-500">♯</span><span className="absolute left-1/2 top-11 -translate-x-1/2 text-[10px] text-emerald-300">0 cents</span><div className={"absolute top-[18px] z-10 h-5 w-5 rounded-full rounded-br-sm border-2 shadow-[0_0_18px] transition-all duration-150 "+(needleGood?"border-emerald-300 bg-emerald-400 shadow-emerald-400/70":"border-amber-300 bg-amber-400 shadow-amber-400/60")} style={{left:Math.max(5,Math.min(95,needleCents+50))+"%",transform:"translateX(-50%) rotate(45deg)"}}/></div>;
   const tunerStatus = !p.tuner || active===null ? "Toque uma corda" : good ? "Afinado! · "+p.tuner.frequency.toFixed(2)+" Hz" : cents>0 ? "Afrouxe a tarraxa ↺" : "Aperte a tarraxa ↻";
