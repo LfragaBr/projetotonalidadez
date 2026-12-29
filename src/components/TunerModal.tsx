@@ -73,8 +73,9 @@ export default function TunerModal(p: Props) {
     setPlayingNote(n);
     try {
       if(context.state==="suspended")await context.resume();
-      const samplePlayed=await playInstrumentSample(context,n,a4,kind);
-      if(!samplePlayed){
+      const sampleDuration=await playInstrumentSample(context,n,a4,kind);
+      let playbackDuration:number;
+      if(sampleDuration===false){
         const buffer=createPluckedStringBuffer(context,n,a4,kind);
         const source=context.createBufferSource();
         const gain=context.createGain();
@@ -84,9 +85,11 @@ export default function TunerModal(p: Props) {
         source.connect(gain);gain.connect(context.destination);
         source.start();
         source.onended=()=>{source.disconnect();gain.disconnect();};
+        playbackDuration=buffer.duration;
+      }else{
+        playbackDuration=sampleDuration;
       }
-      const fallbackDuration=kind==="piano"?2.0:kind==="ukulele"||kind==="cavaquinho"?1.4:2.6;
-      playbackTimer.current=window.setTimeout(()=>setPlayingNote(current=>current===n?null:current),fallbackDuration*1000);
+      playbackTimer.current=window.setTimeout(()=>setPlayingNote(current=>current===n?null:current),playbackDuration*1000);
     } catch(error) {
       console.error("Não foi possível reproduzir a referência:",error);
       setPlayingNote(null);

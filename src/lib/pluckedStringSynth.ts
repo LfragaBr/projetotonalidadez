@@ -71,7 +71,7 @@ export async function preloadInstrumentSamples(context:BaseAudioContext,notes:re
  await Promise.allSettled(unique.map(sample=>getAudioBuffer(context,instrument,sample)));
 }
 /** Plays a real recording, pitch-shifted from its nearest mapped sample to the requested A4 tuning. */
-export async function playInstrumentSample(context:BaseAudioContext,note:string,referenceA4=440,instrument:PluckedInstrument="acoustic-guitar",volume=0.82):Promise<boolean>{
+export async function playInstrumentSample(context:BaseAudioContext,note:string,referenceA4=440,instrument:PluckedInstrument="acoustic-guitar",volume=0.82):Promise<number|false>{
  try{
   const targetFrequency=noteFrequency(note,referenceA4);
   const sampleNote=nearestSample(instrument,note);
@@ -94,8 +94,9 @@ export async function playInstrumentSample(context:BaseAudioContext,note:string,
    source.onended=()=>source.disconnect();
   }
   const cleanup=()=>gain.disconnect();
-  window.setTimeout(cleanup,Math.max(100,buffer.duration*1000+100));
-  return true;
+  const playbackDuration=buffer.duration/playbackRate;
+  window.setTimeout(cleanup,Math.max(100,playbackDuration*1000+100));
+  return playbackDuration;
  }catch(error){
   console.warn("Sample real indisponível; usando fallback local.",error);
   return false;
