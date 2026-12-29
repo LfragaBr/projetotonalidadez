@@ -11,6 +11,7 @@ type Props = {
   selectedDeviceId: string;
   onSelectDevice: (id: string) => void;
   onStart: () => void;
+  onPluckStart: (durationMs?: number) => void;
   noiseGateDb: number;
   error: string | null;
 };
@@ -29,6 +30,6 @@ export default function ChromaticTuner(props: Props) {
     </button>
     <TunerModal open={open} onClose={close} tuner={props.tuner} running={props.running}
       microphoneActive={props.microphoneActive} devices={props.devices} selectedDeviceId={props.selectedDeviceId}
-      onSelectDevice={props.onSelectDevice} onStart={props.onStart} noiseGateDb={props.noiseGateDb} error={props.error}/>
+      onSelectDevice={props.onSelectDevice} onStart={props.onStart} onPluckStart={props.onPluckStart} noiseGateDb={props.noiseGateDb} error={props.error}/>
   </>;
 }
