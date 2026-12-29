@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AudioInputDevice, TunerData } from "@/types/music";
 import InstrumentHeadstock from "@/components/InstrumentHeadstock";
-import { createPluckedStringBuffer, noteFrequency, playInstrumentSample, preloadInstrumentSamples, type PluckedInstrument } from "@/lib/pluckedStringSynth";
+import { createPluckedStringBuffer, noteFrequency, playInstrumentSample, preloadInstrumentSamples, stopInstrumentSample, type PluckedInstrument } from "@/lib/pluckedStringSynth";
 
 type InstrumentConfig = { name:string; notes:readonly string[]; synth:PluckedInstrument };
 const instruments: InstrumentConfig[] = [
@@ -46,7 +46,7 @@ function noteLabel(note: string, latin: boolean) {
 type Props = { open:boolean; onClose:()=>void; tuner:TunerData|null; running:boolean; microphoneActive:boolean; devices:AudioInputDevice[]; selectedDeviceId:string; onSelectDevice:(id:string)=>void; onStart:()=>void; onPluckStart:(durationMs?:number)=>void; noiseGateDb:number; error:string|null };
 export default function TunerModal(p: Props) {
   const [tab,setTab] = useState(0), [instrument,setInstrument] = useState(0), [tuning,setTuning] = useState(0), [a4,setA4] = useState(440), [precision,setPrecision] = useState(4), [latin,setLatin] = useState(false), [target,setTarget] = useState<number|null>(null), [autoMode,setAutoMode] = useState(true), [sound,setSound] = useState(false), [wave,setWave] = useState<OscillatorType>("sine"), [checked,setChecked] = useState<Record<string,boolean>>({});
-  const audio = useRef<AudioContext|null>(null), [playingNote,setPlayingNote] = useState<string|null>(null), playbackTimer = useRef<number|null>(null), notes = instrument === 10 ? pianoNotes : tuningPresets[instrument][Math.min(tuning,tuningPresets[instrument].length-1)]?.notes ?? instruments[instrument].notes, note = p.tuner?.note ?? "", parts = /^([A-G](?:#|b)?)(-?[0-9]+)$/.exec(note), noteCents = p.tuner ? 1200 * Math.log2(p.tuner.frequency / hz(p.tuner.note, a4)) : 0;
+  const audio = useRef<AudioContext|null>(null), activeFallbackSource = useRef<AudioBufferSourceNode|null>(null), activeFallbackGain = useRef<GainNode|null>(null), playRequestId = useRef(0), [playingNote,setPlayingNote] = useState<string|null>(null), playbackTimer = useRef<number|null>(null), notes = instrument === 10 ? pianoNotes : tuningPresets[instrument][Math.min(tuning,tuningPresets[instrument].length-1)]?.notes ?? instruments[instrument].notes, note = p.tuner?.note ?? "", parts = /^([A-G](?:#|b)?)(-?[0-9]+)$/.exec(note), noteCents = p.tuner ? 1200 * Math.log2(p.tuner.frequency / hz(p.tuner.note, a4)) : 0;
   const detectedIndex = p.tuner && notes.length ? notes.reduce((best,n,i) => Math.abs(1200*Math.log2(p.tuner!.frequency/hz(n,a4))) < Math.abs(1200*Math.log2(p.tuner!.frequency/hz(notes[best],a4))) ? i : best,0) : null;
   const active = autoMode ? detectedIndex : target;
   const cents = p.tuner && active !== null && notes[active] ? 1200 * Math.log2(p.tuner.frequency / hz(notes[active], a4)) : noteCents;
@@ -57,7 +57,31 @@ export default function TunerModal(p: Props) {
   const shown = latin ? (names[parts?.[1] ?? ""] ?? parts?.[1] ?? "—") : (parts?.[1] ?? "—");
   const status = !p.tuner || active===null ? "Toque uma corda para começar" : good ? "Afinado!" : cents > 0 ? "Afrouxe a tarraxa ↺" : "Aperte a tarraxa ↻";
   useEffect(() => { if(!p.open)return; const key=(e:KeyboardEvent)=>{if(e.key==="Escape")p.onClose()}; window.addEventListener("keydown",key); return()=>window.removeEventListener("keydown",key); },[p.open,p.onClose]);
-  useEffect(() => { if(!p.open)return; audio.current = new AudioContext(); return () => { if(playbackTimer.current!==null)window.clearTimeout(playbackTimer.current); void audio.current?.close(); audio.current=null; }; },[p.open]);
+  const stopCurrentPlayback = useCallback(() => {
+    playRequestId.current++;
+    const context=audio.current;
+    if(context)stopInstrumentSample(context);
+    const source=activeFallbackSource.current;
+    const gain=activeFallbackGain.current;
+    if(source&&gain&&context){
+      const now=context.currentTime,end=now+0.02;
+      try{
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(0.0001,gain.gain.value),now);
+        gain.gain.linearRampToValueAtTime(0.0001,end);
+        source.stop(end);
+      }catch{/* Playback may already have ended. */}
+    }
+    activeFallbackSource.current=null;
+    activeFallbackGain.current=null;
+    if(playbackTimer.current!==null){window.clearTimeout(playbackTimer.current);playbackTimer.current=null;}
+    setPlayingNote(null);
+  },[]);
+  useEffect(() => { if(!p.open)return; audio.current = new AudioContext(); return () => { stopCurrentPlayback(); void audio.current?.close(); audio.current=null; }; },[p.open,stopCurrentPlayback]);
+  useEffect(() => {
+    stopCurrentPlayback();
+    return () => stopCurrentPlayback();
+  },[tab,instrument,p.open,stopCurrentPlayback]);
   useEffect(() => {
     if(!p.open || !audio.current)return;
     void preloadInstrumentSamples(audio.current,notes,instruments[instrument].synth);
@@ -68,12 +92,15 @@ export default function TunerModal(p: Props) {
   async function playPlucked(n:string,kind:PluckedInstrument=instruments[instrument].synth) {
     const context=audio.current;
     if(!context)return;
+    stopCurrentPlayback();
+    const requestId=playRequestId.current;
     p.onPluckStart(1800);
-    if(playbackTimer.current!==null)window.clearTimeout(playbackTimer.current);
     setPlayingNote(n);
     try {
       if(context.state==="suspended")await context.resume();
+      if(requestId!==playRequestId.current)return;
       const sampleDuration=await playInstrumentSample(context,n,a4,kind);
+      if(requestId!==playRequestId.current||sampleDuration===null)return;
       let playbackDuration:number;
       if(sampleDuration===false){
         const buffer=createPluckedStringBuffer(context,n,a4,kind);
@@ -83,13 +110,24 @@ export default function TunerModal(p: Props) {
         gain.gain.setValueAtTime(0.82,context.currentTime);
         gain.gain.setTargetAtTime(0.0001,context.currentTime+buffer.duration*0.72,Math.max(0.04,buffer.duration*0.1));
         source.connect(gain);gain.connect(context.destination);
+        activeFallbackSource.current=source;
+        activeFallbackGain.current=gain;
+        source.onended=()=>{
+          source.disconnect();gain.disconnect();
+          if(activeFallbackSource.current===source){
+            activeFallbackSource.current=null;
+            activeFallbackGain.current=null;
+          }
+        };
         source.start();
-        source.onended=()=>{source.disconnect();gain.disconnect();};
         playbackDuration=buffer.duration;
       }else{
         playbackDuration=sampleDuration;
       }
-      playbackTimer.current=window.setTimeout(()=>setPlayingNote(current=>current===n?null:current),playbackDuration*1000);
+      playbackTimer.current=window.setTimeout(()=>{
+        setPlayingNote(current=>current===n?null:current);
+        playbackTimer.current=null;
+      },playbackDuration*1000);
     } catch(error) {
       console.error("Não foi possível reproduzir a referência:",error);
       setPlayingNote(null);
