@@ -48,6 +48,31 @@ function sampleUrl(instrument:PluckedInstrument,sampleNote:string):string{
  const fileNote=canonicalSampleNote(sampleNote).replace("#","s");
  return SAMPLE_BASE+"/"+SAMPLE_INSTRUMENTS[instrument].folder+"/"+fileNote+".mp3";
 }
+type ActiveSamplePlayback={sources:AudioBufferSourceNode[];gain:GainNode};
+type SamplePlaybackState={active:ActiveSamplePlayback|null;requestId:number};
+const samplePlaybackStates=new WeakMap<BaseAudioContext,SamplePlaybackState>();
+function playbackState(context:BaseAudioContext):SamplePlaybackState{
+ let state=samplePlaybackStates.get(context);
+ if(!state){state={active:null,requestId:0};samplePlaybackStates.set(context,state);}
+ return state;
+}
+/** Stops the active recorded note with a short anti-pop fade and invalidates pending loads. */
+export function stopInstrumentSample(context:BaseAudioContext):void{
+ const state=playbackState(context);
+ state.requestId++;
+ const active=state.active;
+ state.active=null;
+ if(!active)return;
+ const now=context.currentTime, end=now+0.02;
+ try{
+  active.gain.gain.cancelScheduledValues(now);
+  active.gain.gain.setValueAtTime(Math.max(0.0001,active.gain.gain.value),now);
+  active.gain.gain.linearRampToValueAtTime(0.0001,end);
+ }catch{/* Context may already be closing. */}
+ for(const source of active.sources){
+  try{source.stop(end);}catch{/* A source may already have ended. */}
+ }
+}
 const audioBufferCache=new WeakMap<BaseAudioContext,Map<string,Promise<AudioBuffer>>>();
 function getAudioBuffer(context:BaseAudioContext,instrument:PluckedInstrument,sampleNote:string):Promise<AudioBuffer>{
  let cache=audioBufferCache.get(context);
@@ -71,33 +96,45 @@ export async function preloadInstrumentSamples(context:BaseAudioContext,notes:re
  await Promise.allSettled(unique.map(sample=>getAudioBuffer(context,instrument,sample)));
 }
 /** Plays a real recording, pitch-shifted from its nearest mapped sample to the requested A4 tuning. */
-export async function playInstrumentSample(context:BaseAudioContext,note:string,referenceA4=440,instrument:PluckedInstrument="acoustic-guitar",volume=0.82):Promise<number|false>{
+export async function playInstrumentSample(context:BaseAudioContext,note:string,referenceA4=440,instrument:PluckedInstrument="acoustic-guitar",volume=0.82):Promise<number|false|null>{
+ const state=playbackState(context);
+ stopInstrumentSample(context);
+ const requestId=state.requestId;
  try{
   const targetFrequency=noteFrequency(note,referenceA4);
   const sampleNote=nearestSample(instrument,note);
   const buffer=await getAudioBuffer(context,instrument,sampleNote);
+  if(state.requestId!==requestId)return null;
   const sampleFrequency=noteFrequency(sampleNote,440);
   const playbackRate=targetFrequency/sampleFrequency;
   const start=context.currentTime;
   const gain=context.createGain();
   gain.gain.setValueAtTime(volume,start);
-  gain.gain.setTargetAtTime(0.0001,start+buffer.duration*.72,Math.max(.04,buffer.duration*.1));
   gain.connect(context.destination);
+  const sources:AudioBufferSourceNode[]=[];
   const voices=instrument==="viola-caipira"?[-3,3]:[0];
+  let remaining=voices.length;
   for(const cents of voices){
    const source=context.createBufferSource();
    source.buffer=buffer;
    source.playbackRate.setValueAtTime(playbackRate,start);
    if(cents!==0)source.detune.setValueAtTime(cents,start);
    source.connect(gain);
-   source.start(start);
-   source.onended=()=>source.disconnect();
+   source.onended=()=>{
+    source.disconnect();
+    remaining--;
+    if(remaining===0){
+     if(state.active?.sources===sources)state.active=null;
+     gain.disconnect();
+    }
+   };
+   sources.push(source);
   }
-  const cleanup=()=>gain.disconnect();
-  const playbackDuration=buffer.duration/playbackRate;
-  window.setTimeout(cleanup,Math.max(100,playbackDuration*1000+100));
-  return playbackDuration;
+  state.active={sources,gain};
+  for(const source of sources)source.start(start);
+  return buffer.duration/playbackRate;
  }catch(error){
+  if(state.requestId!==requestId)return null;
   console.warn("Sample real indisponível; usando fallback local.",error);
   return false;
  }
