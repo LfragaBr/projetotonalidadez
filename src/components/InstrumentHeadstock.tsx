@@ -17,9 +17,21 @@ const layouts:Record<number,Peg[]> = {
 };
 const images:Record<number,string>={0:"/headstocks/violao.png",1:"/headstocks/guitarra.png",2:"/headstocks/guitarra7.png",3:"/headstocks/baixo4.png",4:"/headstocks/baixo5.png",5:"/headstocks/ukulele.png",6:"/headstocks/cavaquinho.png",7:"/headstocks/viola.png",8:"/headstocks/baixo-acustico.png",9:"/headstocks/violoncelo.png"};
 const names=["Violão · 3+3","Guitarra · 6 em linha","Guitarra · 7 em linha","Contrabaixo · 4 em linha","Contrabaixo · 3+2","Ukulele · 2+2","Cavaquinho · 2+2","Viola caipira · 5+5","Baixo acústico · 4 em linha","Violoncelo · 4 em linha"];
-type DecalConfig={x:number;y:number;rotation:number;size:number;showDecal?:boolean;mapleContrast?:boolean};\nconst decalPositions:Record<number,DecalConfig>={\n  0:{x:220,y:195,rotation:-90,size:25},\n  1:{x:300,y:270,rotation:-96,size:25,mapleContrast:true},\n  2:{x:300,y:265,rotation:-95,size:23},\n  3:{x:300,y:285,rotation:-100,size:24,mapleContrast:true},\n  4:{x:220,y:78,rotation:12,size:23},\n  5:{x:220,y:195,rotation:-90,size:24},\n  6:{x:220,y:195,rotation:-90,size:24},\n  7:{x:220,y:58,rotation:0,size:22},\n  8:{x:220,y:195,rotation:-90,size:23,showDecal:false},\n  9:{x:220,y:195,rotation:-90,size:23,showDecal:false}\n};
+type DecalConfig={x:number;y:number;rotation:number;size:number;showDecal?:boolean;mapleContrast?:boolean};
+const decalPositions:Record<number,DecalConfig>={
+  0:{x:220,y:195,rotation:-90,size:25},
+  1:{x:300,y:270,rotation:-96,size:25,mapleContrast:true},
+  2:{x:300,y:265,rotation:-95,size:23},
+  3:{x:300,y:285,rotation:-100,size:24,mapleContrast:true},
+  4:{x:220,y:78,rotation:12,size:23},
+  5:{x:220,y:195,rotation:-90,size:24},
+  6:{x:220,y:195,rotation:-90,size:24},
+  7:{x:220,y:58,rotation:0,size:22},
+  8:{x:220,y:195,rotation:-90,size:23,showDecal:false},
+  9:{x:220,y:195,rotation:-90,size:23,showDecal:false}
+};
 const latinNames:Record<string,string>={C:"Dó","C#":"Dó♯",Db:"Ré♭",D:"Ré","D#":"Ré♯",Eb:"Mi♭",E:"Mi",F:"Fá","F#":"Fá♯",Gb:"Sol♭",G:"Sol","G#":"Sol♯",Ab:"Lá♭",A:"Lá","A#":"Lá♯",Bb:"Si♭",B:"Si"};
-function label(note:string,latin:boolean){const m=/^([A-G](?:#|b)?)(-?\\d+)$/.exec(note);return m?(latin?latinNames[m[1]]??m[1]:m[1])+m[2]:note;}
+function label(note:string,latin:boolean){const m=/^([A-G](?:#|b)?)(-?\d+)$/.exec(note);return m?(latin?latinNames[m[1]]??m[1]:m[1])+m[2]:note;}
 export default function InstrumentHeadstock(p:Props){
  if(p.instrument===10)return <div className="mx-auto w-full max-w-[480px] px-1 py-2"><div className="mb-2 flex items-center justify-between text-[9px] font-bold tracking-[.2em] text-slate-500"><span>TECLADO CROMÁTICO</span><button type="button" onClick={p.onAuto} className={p.autoMode?"text-emerald-300":"text-slate-400"}>Auto</button></div><HeadstockVector instrument={8} notes={p.notes} activeIndex={p.activeIndex} inTune={p.inTune} latin={p.latin} onSelect={p.onSelect}/></div>;
  const pegs=layouts[p.instrument]??layouts[0],tone=p.inTune?"#10B981":"#F59E0B";
