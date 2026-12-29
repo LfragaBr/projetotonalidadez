@@ -31,6 +31,7 @@ export interface UseTonalAnalyzerOptions {
 }
 export interface TonalAnalyzerController extends TonalAnalyzerState {
   startMicrophone: () => Promise<void>;
+  suppressMicrophoneCapture: (durationMs?: number) => void;
   connectAudioElement: (element: HTMLAudioElement, sourceType?: "url" | "file") => Promise<void>;
   connectMediaStream: (stream: MediaStream) => Promise<void>;
   stop: () => void;
@@ -82,6 +83,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const streamRef = useRef<MediaStream | null>(null);
   const gainRef = useRef<GainNode | null>(null);
   const frameRef = useRef<number | null>(null);
+  const suppressMicrophoneUntilRef = useRef(0);
   const lastFrameRef = useRef(0);
   const lastAnalysisFrameRef = useRef(0);
   const accumulatedActiveMsRef = useRef(0);
@@ -172,6 +174,13 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       frameRef.current = requestAnimationFrame(tick);
       if (time - lastFrameRef.current < interval) return;
       lastFrameRef.current = time;
+      if (type === "microphone" && time < suppressMicrophoneUntilRef.current) {
+        pitchDetectorRef.current?.reset();
+        setTuner(null);
+        setSignalGated(true);
+        setLevels({ rms: 0, db: -100 });
+        return;
+      }
       analyser.getFloatTimeDomainData(buffer);
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
@@ -259,6 +268,13 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     } catch (cause) {
       setError(errorMessage(cause));
     }
+  }, []);
+
+  const suppressMicrophoneCapture = useCallback((durationMs = 1800): void => {
+    if (sourceTypeRef.current !== "microphone") return;
+    const duration = Math.max(0, Math.min(5000, durationMs));
+    suppressMicrophoneUntilRef.current = performance.now() + duration;
+    pitchDetectorRef.current?.reset();
   }, []);
 
   const setSelectedAudioInputId = useCallback((deviceId: string): void => {
@@ -469,7 +485,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   return {
     isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
-    startMicrophone, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
+    startMicrophone, suppressMicrophoneCapture, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
     targetLockSeconds, setTargetLockSeconds,
     setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
   };
