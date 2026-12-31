@@ -31,7 +31,7 @@ function filterOnePole(input:Float32Array,sampleRate:number,cutoff:number,highpa
 export function vocalBandpass(input:Float32Array,sampleRate:number):Float32Array{return filterOnePole(filterOnePole(input,sampleRate,80,true),sampleRate,Math.min(1200,sampleRate*0.4),false)}
 export const HPCP_CONFIG = { harmonics: 5, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: REFERENCE_A4_HZ, spectralNoiseFloor: 0.015, harmonicSuppressionCents: 32 } as const;
 
-/** HPCP com piso espectral relativo, supressão de parciais explicáveis por f0 e folding harmônico. */
+/** HPCP com piso espectral relativo, supressão de parciais explicáveis por f0 e folding harmônico 1..5. */
 export function calculateHpcp(samples:Float32Array,sampleRate:number,fftSize=8192):number[]{
  if(samples.length<256||!Number.isFinite(sampleRate)||sampleRate<=0)return Array(12).fill(0);
  const size=Math.min(fftSize,2**Math.floor(Math.log2(samples.length)));
@@ -58,14 +58,22 @@ export function calculateHpcp(samples:Float32Array,sampleRate:number,fftSize=819
  const hpcp=Array(12).fill(0) as number[];
  for(const peak of peaks){
   let attenuation=1;
-  for(const fundamental of peaks){
-   if(fundamental.hz>=peak.hz)continue;
-   const ratio=peak.hz/fundamental.hz,nearestHarmonic=Math.round(ratio);
-   if(nearestHarmonic<2||nearestHarmonic>5)continue;
-   const cents=Math.abs(1200*Math.log2(ratio/nearestHarmonic));
-   if(cents>HPCP_CONFIG.harmonicSuppressionCents)continue;
-   const support=fundamental.magnitude/Math.max(peak.magnitude,1e-12);
-   if(support>=0.08)attenuation=Math.min(attenuation,support>=0.5?0.12:0.28);
+  for(let harmonic=2;harmonic<=5;harmonic++){
+   const targetHz=peak.hz/harmonic;
+   let low=0,high=peaks.length-1;
+   while(low<=high){
+    const middle=(low+high)>>1;
+    if(peaks[middle].hz<targetHz)low=middle+1;
+    else high=middle-1;
+   }
+   for(const index of [low-1,low]){
+    const fundamental=peaks[index];
+    if(!fundamental||fundamental.hz>=peak.hz)continue;
+    const cents=Math.abs(1200*Math.log2((peak.hz/fundamental.hz)/harmonic));
+    if(cents>HPCP_CONFIG.harmonicSuppressionCents)continue;
+    const support=fundamental.magnitude/Math.max(peak.magnitude,1e-12);
+    if(support>=0.08)attenuation=Math.min(attenuation,support>=0.5?0.12:0.28);
+   }
   }
   const cleanedMagnitude=peak.magnitude*attenuation;
   if(cleanedMagnitude<noiseFloor*0.5)continue;
@@ -177,21 +185,43 @@ export function estimateChord(chroma:number[]):string|null{
  return best ? best.replace(/^([A-G](?:#|b)?)M(?=\/|$)/,"$1") : null;
 }
 
-export function detectPitch(samples:Float32Array,sampleRate:number,minHz=55,maxHz=1200):PitchResult|null{
- const size=samples.length;if(size<512||!Number.isFinite(sampleRate)||sampleRate<=0)return null;
- let energy=0;for(let i=0;i<size;i++)energy+=samples[i]*samples[i];const rms2=energy/size;if(!Number.isFinite(rms2)||rms2<1e-7)return null;
- const minLag=Math.max(2,Math.floor(sampleRate/maxHz)),maxLag=Math.min(Math.floor(sampleRate/minHz),Math.floor(size/2));if(maxLag<=minLag)return null;
- const corrAt=(lag:number):number=>{let sum=0;for(let i=0;i<size-lag;i++)sum+=samples[i]*samples[i+lag];return sum/Math.max(1,size-lag)};
- let bestLag=-1,best=-Infinity;const correlations=new Float64Array(maxLag+1);
- for(let lag=minLag;lag<=maxLag;lag++){const value=corrAt(lag);correlations[lag]=value;if(value>best){best=value;bestLag=lag}}
- if(bestLag<0||!Number.isFinite(best))return null;
- // Parabolic interpolation around the autocorrelation maximum provides sub-sample period precision.
- const left=bestLag>minLag?correlations[bestLag-1]:best,right=bestLag<maxLag?correlations[bestLag+1]:best;
- const denominator=left-2*best+right;const offset=Math.abs(denominator)>1e-12?Math.max(-0.5,Math.min(0.5,0.5*(left-right)/denominator)):0;
- const period=bestLag+offset;if(period<=0)return null;
- const hz=sampleRate/period;if(!Number.isFinite(hz)||hz<minHz||hz>maxHz)return null;
+export function detectPitch(samples:Float32Array,sampleRate:number,minHz=27.5,maxHz=1200):PitchResult|null{
+ const size=samples.length;
+ if(size<512||!Number.isFinite(sampleRate)||sampleRate<=0||minHz<=0||maxHz<=minHz)return null;
+ let meanValue=0;
+ for(let i=0;i<size;i++)meanValue+=samples[i];
+ meanValue/=size;
+ const centered=new Float64Array(size);
+ let totalEnergy=0;
+ for(let i=0;i<size;i++){centered[i]=samples[i]-meanValue;totalEnergy+=centered[i]*centered[i]}
+ if(!Number.isFinite(totalEnergy)||totalEnergy/size<1e-7)return null;
+ const minLag=Math.max(2,Math.floor(sampleRate/maxHz));
+ const maxLag=Math.min(Math.floor(sampleRate/minHz),Math.floor(size/2));
+ if(maxLag<=minLag)return null;
+ const correlations=new Float64Array(maxLag+1);
+ let bestLag=-1,best=-Infinity;
+ for(let lag=minLag;lag<=maxLag;lag++){
+  let cross=0,leftEnergy=0,rightEnergy=0;
+  for(let i=0;i<size-lag;i++){
+   const left=centered[i],right=centered[i+lag];
+   cross+=left*right;leftEnergy+=left*left;rightEnergy+=right*right;
+  }
+  const denominator=Math.sqrt(leftEnergy*rightEnergy);
+  const correlation=denominator>1e-12?cross/denominator:0;
+  correlations[lag]=correlation;
+  if(correlation>best){best=correlation;bestLag=lag}
+ }
+ if(bestLag<0||!Number.isFinite(best)||best<0.45)return null;
+ const left=bestLag>minLag?correlations[bestLag-1]:best;
+ const right=bestLag<maxLag?correlations[bestLag+1]:best;
+ const denominator=left-2*best+right;
+ const offset=Math.abs(denominator)>1e-12?Math.max(-0.5,Math.min(0.5,0.5*(left-right)/denominator)):0;
+ const period=bestLag+offset;
+ if(period<=0)return null;
+ const hz=sampleRate/period;
+ if(!Number.isFinite(hz)||hz<minHz||hz>maxHz)return null;
  const midiFloat=69+12*Math.log2(hz/REFERENCE_A4_HZ),midi=Math.round(midiFloat);
- return{frequency:hz,midi,note:NOTE_NAMES[(midi%12+12)%12]+(Math.floor(midi/12)-1),cents:(midiFloat-midi)*100,clarity:Math.max(0,Math.min(1,best/rms2))}
+ return{frequency:hz,midi,note:NOTE_NAMES[(midi%12+12)%12]+(Math.floor(midi/12)-1),cents:(midiFloat-midi)*100,clarity:Math.max(0,Math.min(1,best))};
 }
 export class AdaptiveStabilizer{private history:Array<{key:string;weight:number}>=[];constructor(private readonly windowSize=9,private readonly minimumVotes=3){}push(key:TonalKey|null):TonalKey|null{if(key)this.history.push({key:key.tonic+":"+key.mode,weight:Math.max(0.01,key.confidence)});if(this.history.length>this.windowSize)this.history.shift();const totals=new Map<string,number>();for(const item of this.history)totals.set(item.key,(totals.get(item.key)??0)+item.weight);const winner=[...totals.entries()].sort((a,b)=>b[1]-a[1])[0];if(!winner||winner[1]<this.minimumVotes*0.01)return null;const[tonic,mode]=winner[0].split(":");const matching=this.history.filter(x=>x.key===winner[0]);return{tonic,mode:mode as "major"|"minor",score:mean(matching.map(x=>x.weight)),confidence:Math.min(1,winner[1]/this.history.reduce((s,x)=>s+x.weight,0))}}reset():void{this.history=[]}}
 export class TonalidadezAudioEngine{

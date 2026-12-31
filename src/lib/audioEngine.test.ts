@@ -110,7 +110,7 @@ describe("audio engine primitives", () => {
     const sr = 48000, data = new Float32Array(8192);
     for (let i = 0; i < data.length; i++) data[i] = 0.35 * Math.sin(2 * Math.PI * 110 * i / sr) + 0.9 * Math.sin(2 * Math.PI * 220 * i / sr) + 0.55 * Math.sin(2 * Math.PI * 330 * i / sr) + 0.35 * Math.sin(2 * Math.PI * 440 * i / sr);
     const profile = calculateHpcp(data, sr);
-    expect(profile[9]).toBeGreaterThan(profile[2]);
+    expect(profile[9]).toBeGreaterThan(profile[4]);
   });
 
   it("keeps weak spectral bins below the relative noise floor", () => {
@@ -134,6 +134,15 @@ describe("audio engine primitives", () => {
     for (let frame = 1; frame < 12; frame++) result = engine.analyze(a, 48000, -50, 1000 + frame * 40, 0.04);
     result = engine.analyze(c, 48000, -50, 1480, 0.04);
     expect(result.chroma[9]).toBeGreaterThan(result.chroma[0]);
+  });
+
+  it("detects low bass fundamentals with normalized autocorrelation", () => {
+    const sr = 48000, data = new Float32Array(8192);
+    for (let i = 0; i < data.length; i++) data[i] = 0.35 * Math.sin(2 * Math.PI * 30.87 * i / sr) + 0.2 * Math.sin(2 * Math.PI * 61.74 * i / sr) + 0.1 * Math.sin(2 * Math.PI * 92.61 * i / sr);
+    const pitch = detectPitch(data, sr, 27.5, 120);
+    expect(pitch?.frequency).toBeGreaterThan(29);
+    expect(pitch?.frequency).toBeLessThan(33);
+    expect(pitch?.clarity).toBeGreaterThan(0.8);
   });
 
   it("detects a 440 Hz sine", () => {
