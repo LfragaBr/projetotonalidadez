@@ -39,15 +39,6 @@ export interface ModulationEvent {
   elapsedMs?: number;
 }
 
-export interface TunerData {
-  frequency: number;
-  midi: number;
-  note: string;
-  cents: number;
-  clarity: number;
-  inTune: boolean;
-}
-
 export interface CircleOfFifthsEntry {
   tonic: string;
   majorKey: string;
@@ -76,7 +67,6 @@ export interface TonalAnalyzerState {
   audioInputDevices: AudioInputDevice[];
   selectedAudioInputId: string;
   currentKey: KeyDetectionResult | null;
-  tuner: TunerData | null;
   levels: AudioLevelData;
   chroma: number[];
   spectrum: number[];

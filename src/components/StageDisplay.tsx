@@ -1,9 +1,9 @@
 "use client";
-import type { KeyDetectionResult, TunerData } from "@/types/music";
+import type { KeyDetectionResult } from "@/types/music";
 import AudioVisualizer from "@/components/AudioVisualizer";
 import type { TargetLockSeconds } from "@/hooks/useTonalAnalyzer";
-type Props={keyResult:KeyDetectionResult|null;relative:string;db:number;tuner:TunerData|null;running:boolean;chroma:number[];currentChord:string|null;noiseGateDb:number;signalGated:boolean;calibrationPhase:"listening"|"final";onFinalize:()=>void;onReset:()=>void;targetLockSeconds:TargetLockSeconds;onTargetLockSecondsChange:(seconds:TargetLockSeconds)=>void;isLocked:boolean;onToggleLock:()=>void};
-export default function StageDisplay({keyResult,relative,db,tuner,running,chroma,currentChord,noiseGateDb,signalGated,calibrationPhase,onFinalize,onReset,targetLockSeconds,onTargetLockSecondsChange,isLocked,onToggleLock}:Props){
+type Props={keyResult:KeyDetectionResult|null;relative:string;db:number;running:boolean;chroma:number[];currentChord:string|null;noiseGateDb:number;signalGated:boolean;calibrationPhase:"listening"|"final";onFinalize:()=>void;onReset:()=>void;targetLockSeconds:TargetLockSeconds;onTargetLockSecondsChange:(seconds:TargetLockSeconds)=>void;isLocked:boolean;onToggleLock:()=>void};
+export default function StageDisplay({keyResult,relative,db,running,chroma,currentChord,noiseGateDb,signalGated,calibrationPhase,onFinalize,onReset,targetLockSeconds,onTargetLockSecondsChange,isLocked,onToggleLock}:Props){
  const label=calibrationPhase==="final"?"Tonalidade Cravada": "Ouvindo sequência harmônica...";
  const confidence=Math.round((keyResult?.confidence??0)*100);
  const level=Math.max(0,Math.min(100,(db+60)/60*100));
@@ -26,6 +26,6 @@ export default function StageDisplay({keyResult,relative,db,tuner,running,chroma
   </div>
   {running && signalGated && <div role="status" className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">Sinal baixo — aguardando áudio claro ({noiseGateDb} dB)</div>}
   <div className="mt-5 rounded-2xl bg-black/20 p-3"><div className="mb-2 flex items-center justify-between text-xs text-slate-400"><span>ACORDE DETECTADO AGORA</span><span>CHROMA / ESPECTRO</span></div><div className="mb-2 text-3xl font-black text-emerald-300">{currentChord??"—"}</div><AudioVisualizer chroma={chroma} active={running} currentChord={currentChord}/></div>
-  <div className="mt-8 grid gap-5 sm:grid-cols-2"><div className="rounded-2xl bg-black/20 p-4"><div className="flex justify-between text-xs text-slate-400"><span>NÍVEL DE ÁUDIO</span><span>{db.toFixed(1)} dB</span></div><div className="mt-3 h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-300 transition-all" style={{width:`${level}%`}}/></div><div className="mt-2 flex justify-between text-[10px] text-slate-500"><span>−60 dB</span><span>0 dB</span></div></div><div className="rounded-2xl bg-black/20 p-4"><div className="text-xs text-slate-400">AFINADOR / PITCH PREDOMINANTE</div><div className="mt-1 text-2xl font-bold">{tuner?.note??"—"}</div><div className="text-sm text-slate-400">{tuner? `${tuner.frequency.toFixed(1)} Hz · ${tuner.cents>0?"+":""}${tuner.cents.toFixed(0)} cents`:"Aguardando nota estável"}</div></div></div>
+  <div className="mt-8 grid gap-5 sm:grid-cols-1"><div className="rounded-2xl bg-black/20 p-4"><div className="flex justify-between text-xs text-slate-400"><span>NÍVEL DE ÁUDIO</span><span>{db.toFixed(1)} dB</span></div><div className="mt-3 h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-300 transition-all" style={{width:`${level}%`}}/></div><div className="mt-2 flex justify-between text-[10px] text-slate-500"><span>−60 dB</span><span>0 dB</span></div></div></div>
  </section>
 }
