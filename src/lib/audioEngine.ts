@@ -57,8 +57,10 @@ export function calculateHpcp(samples:Float32Array,sampleRate:number,fftSize=819
  }
  const hpcp=Array(12).fill(0) as number[];
  for(const peak of peaks){
-  let attenuation=1;
-  for(let harmonic=2;harmonic<=5;harmonic++){
+  let fundamentalPeak:{hz:number;magnitude:number}|null=null;
+  let fundamentalHarmonic=1;
+  let strongestSupport=0;
+  for(let harmonic=2;harmonic<=HPCP_CONFIG.harmonics;harmonic++){
    const targetHz=peak.hz/harmonic;
    let low=0,high=peaks.length-1;
    while(low<=high){
@@ -67,25 +69,28 @@ export function calculateHpcp(samples:Float32Array,sampleRate:number,fftSize=819
     else high=middle-1;
    }
    for(const index of [low-1,low]){
-    const fundamental=peaks[index];
-    if(!fundamental||fundamental.hz>=peak.hz)continue;
-    const cents=Math.abs(1200*Math.log2((peak.hz/fundamental.hz)/harmonic));
+    const candidate=peaks[index];
+    if(!candidate||candidate.hz>=peak.hz)continue;
+    const cents=Math.abs(1200*Math.log2((peak.hz/candidate.hz)/harmonic));
     if(cents>HPCP_CONFIG.harmonicSuppressionCents)continue;
-    const support=fundamental.magnitude/Math.max(peak.magnitude,1e-12);
-    if(support>=0.08)attenuation=Math.min(attenuation,support>=0.5?0.12:0.28);
+    const support=candidate.magnitude/Math.max(peak.magnitude,1e-12);
+    if(support>=0.08&&support>strongestSupport){
+     strongestSupport=support;
+     fundamentalPeak=candidate;
+     fundamentalHarmonic=harmonic;
+    }
    }
   }
-  const cleanedMagnitude=peak.magnitude*attenuation;
+  const isExplainedHarmonic=fundamentalPeak!==null;
+  const cleanedMagnitude=peak.magnitude*(isExplainedHarmonic?(strongestSupport>=0.5?0.12:0.28):1);
   if(cleanedMagnitude<noiseFloor*0.5)continue;
-  for(let harmonic=1;harmonic<=HPCP_CONFIG.harmonics;harmonic++){
-   const fundamentalHz=peak.hz/harmonic;
-   if(fundamentalHz<HPCP_CONFIG.minFrequencyHz||fundamentalHz>HPCP_CONFIG.maxFrequencyHz)continue;
-   const midi=69+12*Math.log2(fundamentalHz/REFERENCE_A4_HZ),nearest=Math.round(midi);
-   const cents=Math.abs(midi-nearest)*100;
-   const tuningWeight=Math.max(0,Math.cos(Math.PI*cents/100));
-   const pc=((nearest%12)+12)%12;
-   hpcp[pc]+=cleanedMagnitude*tuningWeight/Math.pow(harmonic,0.8);
-  }
+  const targetHz=isExplainedHarmonic&&fundamentalPeak?fundamentalPeak.hz:peak.hz;
+  const midi=69+12*Math.log2(targetHz/REFERENCE_A4_HZ),nearest=Math.round(midi);
+  const cents=Math.abs(midi-nearest)*100;
+  const tuningWeight=Math.max(0,Math.cos(Math.PI*cents/100));
+  const pc=((nearest%12)+12)%12;
+  const harmonicWeight=isExplainedHarmonic?Math.pow(fundamentalHarmonic,0.8):1;
+  hpcp[pc]+=cleanedMagnitude*tuningWeight/harmonicWeight;
  }
  const total=hpcp.reduce((sum,value)=>sum+value,0);
  return total>1e-12?hpcp.map(value=>value/total):hpcp;
