@@ -34,6 +34,8 @@ describe("audio engine primitives", () => {
     const silence = new Float32Array(2048);
     expect(engine.analyze(silence, 48000, -50, 200000, 10).phase).toBe("listening");
     expect(engine.analyze(tone, 48000, -50, 200001, 0.25).phase).toBe("listening");
+    expect(engine.finalizeNow()).not.toBeNull();
+    expect(engine.analyze(tone, 48000, -50, 200002, 0.25).phase).toBe("final");
   });
 
   it("resolve universal relative-major ties for all twelve pitch classes", () => {
