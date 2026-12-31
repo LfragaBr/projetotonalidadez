@@ -2,8 +2,8 @@
 import type { KeyDetectionResult, TunerData } from "@/types/music";
 import AudioVisualizer from "@/components/AudioVisualizer";
 import type { TargetLockSeconds } from "@/hooks/useTonalAnalyzer";
-type Props={keyResult:KeyDetectionResult|null;relative:string;db:number;tuner:TunerData|null;running:boolean;chroma:number[];currentChord:string|null;noiseGateDb:number;signalGated:boolean;calibrationPhase:"listening"|"final";onFinalize:()=>void;onReset:()=>void;targetLockSeconds:TargetLockSeconds;onTargetLockSecondsChange:(seconds:TargetLockSeconds)=>void};
-export default function StageDisplay({keyResult,relative,db,tuner,running,chroma,currentChord,noiseGateDb,signalGated,calibrationPhase,onFinalize,onReset,targetLockSeconds,onTargetLockSecondsChange}:Props){
+type Props={keyResult:KeyDetectionResult|null;relative:string;db:number;tuner:TunerData|null;running:boolean;chroma:number[];currentChord:string|null;noiseGateDb:number;signalGated:boolean;calibrationPhase:"listening"|"final";onFinalize:()=>void;onReset:()=>void;targetLockSeconds:TargetLockSeconds;onTargetLockSecondsChange:(seconds:TargetLockSeconds)=>void;isLocked:boolean;onToggleLock:()=>void};
+export default function StageDisplay({keyResult,relative,db,tuner,running,chroma,currentChord,noiseGateDb,signalGated,calibrationPhase,onFinalize,onReset,targetLockSeconds,onTargetLockSecondsChange,isLocked,onToggleLock}:Props){
  const label=calibrationPhase==="final"?"Tonalidade Cravada": "Ouvindo sequência harmônica...";
  const confidence=Math.round((keyResult?.confidence??0)*100);
  const level=Math.max(0,Math.min(100,(db+60)/60*100));
@@ -19,6 +19,7 @@ export default function StageDisplay({keyResult,relative,db,tuner,running,chroma
     </label>
     <div className="flex min-w-[150px] flex-col gap-2">
      <button onClick={onFinalize} disabled={calibrationPhase==="final"} className="w-full rounded-xl bg-emerald-300 px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">Cravar Agora</button>
+     <button onClick={onToggleLock} disabled={!keyResult} className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-bold text-slate-200 hover:bg-white/10 disabled:opacity-40">{isLocked?"Destravar tom":"Travar tom"}</button>
      <button onClick={onReset} className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-bold text-slate-200 hover:bg-white/10">Nova Música</button>
     </div>
    </div>

@@ -1,22 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TonalidadezAudioEngine, type AnalysisMode, type AudioAnalysis } from "@/lib/audioEngine";
+import { TonalidadezAudioEngine, estimateKey, scoreKeyForTonic, type AnalysisMode, type AudioAnalysis, type TonalKey } from "@/lib/audioEngine";
 import { ProfessionalPitchDetector } from "@/lib/pitchDetector";
+import { isRelativeMajorMinorPair, noteToPitchClass } from "@/lib/musicTheory";
 import type {
   AudioInputDevice,
   AudioSourceType,
   KeyDetectionResult,
   ListeningMode,
   ModulationEvent,
-  StabilizerPreset,
   TonalAnalyzerState,
   TunerData
 } from "@/types/music";
 
-const PRESET_MS: Record<StabilizerPreset, number> = { "2s": 2000, "5s": 5000, "10s": 10000 };
 const MIN_MODULATION_CONFIDENCE = 0.2;
-const STABILITY_CONFIRM_MS = 1200;
+const MODULATION_WINDOW_MS = 15000;
+const MODULATION_CONFIRM_MS = 15000;
+const MODULATION_MARGIN = 0.15;
+const MODULATION_EVALUATION_INTERVAL_MS = 500;
 const MAX_TIMELINE_EVENTS = 100;
 const TARGET_LOCK_OPTIONS = [15, 30, 60, 90, 120] as const;
 export type TargetLockSeconds = typeof TARGET_LOCK_OPTIONS[number];
@@ -26,7 +28,6 @@ const ELEMENT_SOURCES = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNod
 export interface UseTonalAnalyzerOptions {
   targetFps?: number;
   initialMode?: ListeningMode;
-  initialPreset?: StabilizerPreset;
   onModulation?: (event: ModulationEvent) => void;
 }
 export interface TonalAnalyzerController extends TonalAnalyzerState {
@@ -36,13 +37,13 @@ export interface TonalAnalyzerController extends TonalAnalyzerState {
   connectMediaStream: (stream: MediaStream) => Promise<void>;
   stop: () => void;
   setListeningMode: (mode: ListeningMode) => void;
-  setStabilizerPreset: (preset: StabilizerPreset) => void;
   setMicrophoneGain: (gain: number) => void;
   setNoiseGateDb: (db: number) => void;
   refreshAudioInputDevices: () => Promise<void>;
   setSelectedAudioInputId: (deviceId: string) => void;
   toggleLockKey: () => void;
   resetHistory: () => void;
+  resetAnalysis: () => void;
   finalizeNow: () => void;
   targetLockSeconds: TargetLockSeconds;
   setTargetLockSeconds: (seconds: TargetLockSeconds) => void;
@@ -60,7 +61,7 @@ function errorMessage(error: unknown): string {
   }
   return error instanceof Error ? error.message : "Não foi possível iniciar a captura de áudio.";
 }
-function keyIdentity(key: KeyDetectionResult | null): string | null {
+function keyIdentity(key: Pick<KeyDetectionResult, "tonic" | "mode"> | null): string | null {
   return key ? `${key.tonic}:${key.mode}` : null;
 }
 function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; tuner: TunerData | null } {
@@ -74,7 +75,7 @@ function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; t
 }
 
 export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAnalyzerController {
-  const { targetFps = 24, initialMode = "hybrid", initialPreset = "5s", onModulation } = options;
+  const { targetFps = 24, initialMode = "hybrid", onModulation } = options;
   const engineRef = useRef<TonalidadezAudioEngine | null>(null);
   const pitchDetectorRef = useRef<ProfessionalPitchDetector | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
@@ -85,21 +86,22 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const frameRef = useRef<number | null>(null);
   const suppressMicrophoneUntilRef = useRef(0);
   const lastFrameRef = useRef(0);
-  const lastAnalysisFrameRef = useRef(0);
   const accumulatedActiveMsRef = useRef(0);
   const targetLockSecondsRef = useRef<TargetLockSeconds>(90);
   const [targetLockSeconds, setTargetLockSecondsState] = useState<TargetLockSeconds>(90);
   const [targetLockStorageReady, setTargetLockStorageReady] = useState(false);
   const lastFrameTimeRef = useRef(0);
+  const captureStartedAtRef = useRef<number | null>(null);
+  const activeAudioMsRef = useRef(0);
+  const modulationFramesRef = useRef<Array<{ at: number; chroma: number[] }>>([]);
+  const lastModulationEvaluationAtRef = useRef(0);
+  const modulationCandidateRef = useRef<{ id: string; since: number; key: TonalKey } | null>(null);
+  const currentKeyRef = useRef<KeyDetectionResult | null>(null);
   const autoFinalizeTriggeredRef = useRef(false);
   const finalizeCallbackRef = useRef<() => void>(() => undefined);
-  const candidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
-  const previousKeyRef = useRef<KeyDetectionResult | null>(null);
   const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
-  const historyRef = useRef<Array<{ key: string; at: number }>>([]);
   const callbackRef = useRef(onModulation);
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
-  const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
   const [noiseGateDb, setNoiseGateDbState] = useState(-50);
   const [signalGated, setSignalGated] = useState(false);
@@ -122,7 +124,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [sourceType, setSourceType] = useState<AudioSourceType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const modeRef = useRef<ListeningMode>(initialMode);
-  const presetRef = useRef<StabilizerPreset>(initialPreset);
   const lockedRef = useRef(false);
   const isRunningRef = useRef(false);
   const sourceTypeRef = useRef<AudioSourceType | null>(null);
@@ -130,7 +131,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
 
   callbackRef.current = onModulation;
   modeRef.current = listeningMode;
-  presetRef.current = stabilizerPreset;
   lockedRef.current = isLocked;
   isRunningRef.current = isRunning;
   sourceTypeRef.current = sourceType;
@@ -170,6 +170,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     const buffer = new Float32Array(analyser.fftSize);
     const frequencyBuffer = new Uint8Array(analyser.frequencyBinCount);
     const interval = 1000 / Math.max(8, Math.min(60, targetFps));
+    if (captureStartedAtRef.current === null) captureStartedAtRef.current = Date.now();
     const tick = (time: number): void => {
       frameRef.current = requestAnimationFrame(tick);
       if (time - lastFrameRef.current < interval) return;
@@ -184,14 +185,15 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       analyser.getFloatTimeDomainData(buffer);
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
-      engine.setStabilizerWindow(PRESET_MS[presetRef.current]);
       const frameDeltaMs = lastFrameTimeRef.current > 0 ? Math.max(0, Math.min(250, time - lastFrameTimeRef.current)) : interval;
       lastFrameTimeRef.current = time;
-      lastAnalysisFrameRef.current = time;
       const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000);
-      if (!analysis.gated) accumulatedActiveMsRef.current += frameDeltaMs;
-      if (accumulatedActiveMsRef.current >= targetLockSecondsRef.current * 1000 && !autoFinalizeTriggeredRef.current) {
-        autoFinalizeTriggeredRef.current = true;
+      const activeAudio = analysis.db >= noiseGateRef.current;
+      if (activeAudio) {
+        accumulatedActiveMsRef.current += frameDeltaMs;
+        activeAudioMsRef.current += frameDeltaMs;
+      }
+      if (!currentKeyRef.current && accumulatedActiveMsRef.current >= targetLockSecondsRef.current * 1000 && !autoFinalizeTriggeredRef.current) {
         finalizeCallbackRef.current();
       }
       setCalibrationPhase(analysis.phase);
@@ -205,40 +207,63 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       setChroma(analysis.chroma);
       setTuner(professionalPitch);
       const candidate = mapped.key;
-      if (analysis.phase === "final" && candidate) { setCurrentKey(candidate); return; }
-      if (!candidate || candidate.confidence < MIN_MODULATION_CONFIDENCE) return;
-      const id = keyIdentity(candidate);
-      if (lockedRef.current) {
-        if (lockedKeyRef.current) setCurrentKey(lockedKeyRef.current);
+      if (!currentKeyRef.current && analysis.phase === "final" && candidate) {
+        finalizeCallbackRef.current();
+      }
+      if (!currentKeyRef.current || lockedRef.current || !activeAudio) {
+        if (lockedRef.current && lockedKeyRef.current) setCurrentKey(lockedKeyRef.current);
+        modulationCandidateRef.current = null;
         return;
       }
-      const now = Date.now();
-      const history = historyRef.current.filter(item => now - item.at <= PRESET_MS[presetRef.current]);
-      history.push({ key: id ?? "", at: now });
-      historyRef.current = history;
-      const counts = new Map<string, number>();
-      for (const item of history) counts.set(item.key, (counts.get(item.key) ?? 0) + 1);
-      const winner = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (!winner || winner[0] !== id || winner[1] < Math.max(2, Math.floor(history.length * 0.55))) return;
-      setCurrentKey(candidate);
-      if (candidateRef.current?.id !== id) candidateRef.current = { id: id ?? "", since: now, key: candidate };
-      else candidateRef.current.key = candidate;
-      const stable = candidateRef.current;
-      if (stable && now - stable.since >= STABILITY_CONFIRM_MS && keyIdentity(previousKeyRef.current) !== stable.id) {
-        const previous = previousKeyRef.current;
-        previousKeyRef.current = stable.key;
-        if (previous) {
-          const event: ModulationEvent = {
-            id: `${stable.id}-${now}`,
-            from: previous,
-            to: stable.key,
-            timestamp: now,
-            confidence: stable.key.confidence
-          };
-          setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
-          callbackRef.current?.(event);
-        }
+      modulationFramesRef.current.push({ at: activeAudioMsRef.current, chroma: analysis.chroma.slice() });
+      modulationFramesRef.current = modulationFramesRef.current.filter(frame => activeAudioMsRef.current - frame.at <= MODULATION_WINDOW_MS);
+      if (activeAudioMsRef.current - lastModulationEvaluationAtRef.current < MODULATION_EVALUATION_INTERVAL_MS) return;
+      lastModulationEvaluationAtRef.current = activeAudioMsRef.current;
+      if (!modulationFramesRef.current.length || activeAudioMsRef.current - modulationFramesRef.current[0].at < MODULATION_WINDOW_MS - 500) return;
+      const average = Array(12).fill(0) as number[];
+      for (const frame of modulationFramesRef.current) for (let i = 0; i < 12; i++) average[i] += frame.chroma[i] / modulationFramesRef.current.length;
+      const detected = estimateKey(average);
+      const current = currentKeyRef.current;
+      if (!detected || !current || detected.confidence < MIN_MODULATION_CONFIDENCE || keyIdentity(detected) === keyIdentity(current)) {
+        modulationCandidateRef.current = null;
+        return;
       }
+      const major = detected.mode === "major" ? detected : current.mode === "major" ? current : null;
+      const minor = detected.mode === "minor" ? detected : current.mode === "minor" ? current : null;
+      if (major && minor && isRelativeMajorMinorPair(noteToPitchClass(major.tonic), noteToPitchClass(minor.tonic))) {
+        modulationCandidateRef.current = null;
+        return;
+      }
+      const currentScore = scoreKeyForTonic(average, current.tonic, current.mode);
+      const requiredMargin = Math.max(0.08, Math.abs(currentScore) * MODULATION_MARGIN);
+      if (detected.score < currentScore + requiredMargin) {
+        modulationCandidateRef.current = null;
+        return;
+      }
+      const id = keyIdentity(detected) as string;
+      if (modulationCandidateRef.current?.id !== id) {
+        modulationCandidateRef.current = { id, since: activeAudioMsRef.current, key: detected };
+        return;
+      }
+      modulationCandidateRef.current.key = detected;
+      const stable = modulationCandidateRef.current;
+      if (activeAudioMsRef.current - stable.since < MODULATION_CONFIRM_MS) return;
+      const now = Date.now();
+      const previous = currentKeyRef.current;
+      const nextKey: KeyDetectionResult = { ...stable.key, detectedAt: now };
+      currentKeyRef.current = nextKey;
+      setCurrentKey(nextKey);
+      const event: ModulationEvent = {
+        id: `${stable.id}-${now}`,
+        from: previous,
+        to: nextKey,
+        timestamp: now,
+        elapsedMs: captureStartedAtRef.current === null ? 0 : Math.max(0, now - captureStartedAtRef.current),
+        confidence: nextKey.confidence
+      };
+      setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
+      callbackRef.current?.(event);
+      modulationCandidateRef.current = null;
     };
     frameRef.current = requestAnimationFrame(tick);
     setSourceType(type);
@@ -414,17 +439,14 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     setListeningModeState(mode);
     if (engineRef.current) engineRef.current.mode = toEngineMode(mode);
   }, []);
-  const setStabilizerPreset = useCallback((preset: StabilizerPreset): void => {
-    setStabilizerPresetState(preset);
-    historyRef.current = [];
-    candidateRef.current = null;
-  }, []);
   const setTargetLockSeconds = useCallback((seconds: TargetLockSeconds): void => {
     if (!TARGET_LOCK_OPTIONS.includes(seconds)) return;
     targetLockSecondsRef.current = seconds;
     setTargetLockSecondsState(seconds);
-    accumulatedActiveMsRef.current = 0;
-    autoFinalizeTriggeredRef.current = false;
+    if (!currentKeyRef.current) {
+      accumulatedActiveMsRef.current = 0;
+      autoFinalizeTriggeredRef.current = false;
+    }
   }, []);
 
   const setNoiseGateDb = useCallback((db: number): void => {
@@ -441,27 +463,47 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const toggleLockKey = useCallback((): void => {
     setIsLocked(previous => {
       const next = !previous;
-      if (next) lockedKeyRef.current = currentKey;
-      else lockedKeyRef.current = null;
+      if (next) lockedKeyRef.current = currentKeyRef.current;
+      else { lockedKeyRef.current = null; modulationCandidateRef.current = null; modulationFramesRef.current = []; }
       return next;
     });
-  }, [currentKey]);
+  }, []);
   const finalizeNow = useCallback((): void => {
     const key = engineRef.current?.finalizeNow() ?? null;
-    if (key) { setCurrentKey({ ...key, detectedAt: Date.now() }); setCalibrationPhase("final"); autoFinalizeTriggeredRef.current = true; }
+    if (!key || currentKeyRef.current) return;
+    const now = Date.now();
+    const initial: KeyDetectionResult = { ...key, detectedAt: now };
+    currentKeyRef.current = initial;
+    setCurrentKey(initial);
+    setCalibrationPhase("final");
+    autoFinalizeTriggeredRef.current = true;
+    modulationFramesRef.current = [];
+    modulationCandidateRef.current = null;
+    lastModulationEvaluationAtRef.current = activeAudioMsRef.current;
+    const event: ModulationEvent = {
+      id: `initial-${now}`,
+      from: null,
+      to: initial,
+      timestamp: now,
+      elapsedMs: captureStartedAtRef.current === null ? 0 : Math.max(0, now - captureStartedAtRef.current),
+      confidence: initial.confidence
+    };
+    setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
   }, []);
 
   finalizeCallbackRef.current = finalizeNow;
 
-  const resetHistory = useCallback((): void => {
-    historyRef.current = [];
-    candidateRef.current = null;
-    previousKeyRef.current = null;
+  const resetAnalysis = useCallback((): void => {
+    currentKeyRef.current = null;
     lockedKeyRef.current = null;
+    modulationCandidateRef.current = null;
+    modulationFramesRef.current = [];
+    lastModulationEvaluationAtRef.current = 0;
+    captureStartedAtRef.current = null;
+    activeAudioMsRef.current = 0;
     engineRef.current?.reset();
     pitchDetectorRef.current?.reset();
     setCalibrationPhase("listening");
-    lastAnalysisFrameRef.current = 0;
     accumulatedActiveMsRef.current = 0;
     lastFrameTimeRef.current = 0;
     autoFinalizeTriggeredRef.current = false;
@@ -472,8 +514,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     setSpectrum([]);
     setCurrentChord(null);
     setLevels({ rms: 0, db: -100 });
-    setModulationTimeline([]);
     setIsLocked(false);
+  }, []);
+  const resetHistory = useCallback((): void => {
+    setModulationTimeline([]);
   }, []);
 
   useEffect(() => () => {
@@ -483,10 +527,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, []);
 
   return {
-    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
+    isRunning, isLocked, listeningMode, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, suppressMicrophoneCapture, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
     targetLockSeconds, setTargetLockSeconds,
-    setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
+    setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory, resetAnalysis
   };
 }
