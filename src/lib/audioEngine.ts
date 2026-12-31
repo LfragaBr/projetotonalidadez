@@ -199,10 +199,7 @@ export class TonalidadezAudioEngine{
  private hpcpAccumulatedSeconds=0;
  private chordFrames:Array<{at:number;chroma:number[]}>=[];
  private smoothedChroma=Array(12).fill(0) as number[];
- private stableKey:TonalKey|null=null;
- private challenger:{id:string;since:number;key:TonalKey}|null=null;
  private lastSignalAt=0;
- private activeAudioSeconds=0;
  private finalizedKey:TonalKey|null=null;
  private chordCounts=new Map<string,number>();
  private chordTransitions=new Map<string,number>();
@@ -214,7 +211,7 @@ export class TonalidadezAudioEngine{
   let energy=0;for(let i=0;i<input.length;i++)energy+=input[i]*input[i];
   const rms=Math.sqrt(energy/Math.max(1,input.length)),db=20*Math.log10(Math.max(rms,1e-8)),aboveGate=db>=noiseGateDb;
   const activeDelta=Math.max(0,Math.min(0.25,deltaSeconds));
-  if(aboveGate){this.lastSignalAt=now;this.activeAudioSeconds+=activeDelta}
+  if(aboveGate)this.lastSignalAt=now;
   const gated=!aboveGate&&now-this.lastSignalAt>800;
   if(gated){
    const decay=Math.exp(-activeDelta/0.45);
@@ -265,9 +262,9 @@ export class TonalidadezAudioEngine{
   if(!winner)return null;
   const runnerUpScore=[...candidates].sort((a,b)=>b.score-a.score)[1]?.score ?? winner.score;
   this.finalizedKey={...winner,confidence:Math.max(0.4,Math.min(0.98,0.4+Math.max(0,winner.score-runnerUpScore)*2.9))};
-  this.stableKey=this.finalizedKey;return this.finalizedKey;
+  return this.finalizedKey;
  }
  finalizeNow():TonalKey|null{return this.finalize()}
  private smoothedChord(now:number):string|null{this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);if(!this.chordFrames.length)return null;const avg=Array(12).fill(0) as number[];for(const frame of this.chordFrames)for(let i=0;i<12;i++)avg[i]+=frame.chroma[i]/this.chordFrames.length;return estimateChord(avg)}
- reset():void{this.hpcpAccumulator.fill(0);this.hpcpAccumulatedSeconds=0;this.chordFrames=[];this.smoothedChroma.fill(0);this.stableKey=null;this.challenger=null;this.lastSignalAt=0;this.activeAudioSeconds=0;this.finalizedKey=null;this.chordCounts.clear();this.chordTransitions.clear();this.previousSequenceChord=null;this.chordRootSequence=[];this.lastSequenceChordAt=0}
+ reset():void{this.hpcpAccumulator.fill(0);this.hpcpAccumulatedSeconds=0;this.chordFrames=[];this.smoothedChroma.fill(0);this.lastSignalAt=0;this.finalizedKey=null;this.chordCounts.clear();this.chordTransitions.clear();this.previousSequenceChord=null;this.chordRootSequence=[];this.lastSequenceChordAt=0}
 }

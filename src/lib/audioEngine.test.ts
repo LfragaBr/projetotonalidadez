@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Chord, Key, Note, Scale } from "tonal";
 import { generateHarmonicField } from "./musicTheory";
-import { fft, estimateKey, estimateChord, detectPitch, calculateHpcp, HPCP_CONFIG, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
+import { fft, estimateKey, scoreKeyForTonic, estimateChord, detectPitch, calculateHpcp, HPCP_CONFIG, REFERENCE_A4_HZ, TonalidadezAudioEngine, resolveRelativeMajorMinorTie } from "./audioEngine";
 import { ProfessionalPitchDetector } from "./pitchDetector";
 
 describe("audio engine primitives", () => {
@@ -111,6 +111,29 @@ describe("audio engine primitives", () => {
     for (let i = 0; i < data.length; i++) data[i] = 0.35 * Math.sin(2 * Math.PI * 110 * i / sr) + 0.9 * Math.sin(2 * Math.PI * 220 * i / sr) + 0.55 * Math.sin(2 * Math.PI * 330 * i / sr) + 0.35 * Math.sin(2 * Math.PI * 440 * i / sr);
     const profile = calculateHpcp(data, sr);
     expect(profile[9]).toBeGreaterThan(profile[2]);
+  });
+
+  it("keeps weak spectral bins below the relative noise floor", () => {
+    const sr = 48000, data = new Float32Array(8192);
+    for (let i = 0; i < data.length; i++) data[i] = Math.sin(2 * Math.PI * 440 * i / sr) + 0.002 * Math.sin(2 * Math.PI * 523.25 * i / sr);
+    const profile = calculateHpcp(data, sr);
+    expect(profile[9]).toBeGreaterThan(0.98);
+    expect(profile[0]).toBeLessThan(0.02);
+  });
+
+  it("scores a tonic against the current chroma profile", () => {
+    const chroma = [0.4,0.05,0.1,0.03,0.3,0.2,0.04,0.35,0.02,0.25,0.03,0.1];
+    expect(scoreKeyForTonic(chroma, "C", "major")).toBeGreaterThan(scoreKeyForTonic(chroma, "F#", "major"));
+  });
+
+  it("smooths instant chroma changes instead of switching in one frame", () => {
+    const engine = new TonalidadezAudioEngine("instrumental");
+    const a = new Float32Array(4096), c = new Float32Array(4096);
+    for (let i = 0; i < a.length; i++) { a[i] = 0.2 * Math.sin(2 * Math.PI * 440 * i / 48000); c[i] = 0.2 * Math.sin(2 * Math.PI * 523.25 * i / 48000); }
+    let result = engine.analyze(a, 48000, -50, 1000, 0.04);
+    for (let frame = 1; frame < 12; frame++) result = engine.analyze(a, 48000, -50, 1000 + frame * 40, 0.04);
+    result = engine.analyze(c, 48000, -50, 1480, 0.04);
+    expect(result.chroma[9]).toBeGreaterThan(result.chroma[0]);
   });
 
   it("detects a 440 Hz sine", () => {

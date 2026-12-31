@@ -86,7 +86,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const frameRef = useRef<number | null>(null);
   const suppressMicrophoneUntilRef = useRef(0);
   const lastFrameRef = useRef(0);
-  const lastAnalysisFrameRef = useRef(0);
   const accumulatedActiveMsRef = useRef(0);
   const targetLockSecondsRef = useRef<TargetLockSeconds>(90);
   const [targetLockSeconds, setTargetLockSecondsState] = useState<TargetLockSeconds>(90);
@@ -100,10 +99,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const currentKeyRef = useRef<KeyDetectionResult | null>(null);
   const autoFinalizeTriggeredRef = useRef(false);
   const finalizeCallbackRef = useRef<() => void>(() => undefined);
-  const candidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
-  const previousKeyRef = useRef<KeyDetectionResult | null>(null);
   const lockedKeyRef = useRef<KeyDetectionResult | null>(null);
-  const historyRef = useRef<Array<{ key: string; at: number }>>([]);
   const callbackRef = useRef(onModulation);
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
@@ -191,14 +187,12 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       engine.mode = toEngineMode(modeRef.current);
       const frameDeltaMs = lastFrameTimeRef.current > 0 ? Math.max(0, Math.min(250, time - lastFrameTimeRef.current)) : interval;
       lastFrameTimeRef.current = time;
-      lastAnalysisFrameRef.current = time;
       const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000);
       if (!analysis.gated) {
         accumulatedActiveMsRef.current += frameDeltaMs;
         activeAudioMsRef.current += frameDeltaMs;
       }
       if (accumulatedActiveMsRef.current >= targetLockSecondsRef.current * 1000 && !autoFinalizeTriggeredRef.current) {
-        autoFinalizeTriggeredRef.current = true;
         finalizeCallbackRef.current();
       }
       setCalibrationPhase(analysis.phase);
@@ -477,7 +471,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     const now = Date.now();
     const initial: KeyDetectionResult = { ...key, detectedAt: now };
     currentKeyRef.current = initial;
-    previousKeyRef.current = initial;
     setCurrentKey(initial);
     setCalibrationPhase("final");
     autoFinalizeTriggeredRef.current = true;
@@ -498,9 +491,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   finalizeCallbackRef.current = finalizeNow;
 
   const resetAnalysis = useCallback((): void => {
-    historyRef.current = [];
-    candidateRef.current = null;
-    previousKeyRef.current = null;
     currentKeyRef.current = null;
     lockedKeyRef.current = null;
     modulationCandidateRef.current = null;
@@ -511,7 +501,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     engineRef.current?.reset();
     pitchDetectorRef.current?.reset();
     setCalibrationPhase("listening");
-    lastAnalysisFrameRef.current = 0;
     accumulatedActiveMsRef.current = 0;
     lastFrameTimeRef.current = 0;
     autoFinalizeTriggeredRef.current = false;
