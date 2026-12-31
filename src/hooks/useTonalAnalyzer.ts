@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TonalidadezAudioEngine, estimateKey, scoreKeyForTonic, type AnalysisMode, type AudioAnalysis } from "@/lib/audioEngine";
+import { TonalidadezAudioEngine, estimateKey, scoreKeyForTonic, type AnalysisMode, type AudioAnalysis, type TonalKey } from "@/lib/audioEngine";
 import { ProfessionalPitchDetector } from "@/lib/pitchDetector";
 import { isRelativeMajorMinorPair, noteToPitchClass } from "@/lib/musicTheory";
 import type {
@@ -61,7 +61,7 @@ function errorMessage(error: unknown): string {
   }
   return error instanceof Error ? error.message : "Não foi possível iniciar a captura de áudio.";
 }
-function keyIdentity(key: KeyDetectionResult | null): string | null {
+function keyIdentity(key: Pick<KeyDetectionResult, "tonic" | "mode"> | null): string | null {
   return key ? `${key.tonic}:${key.mode}` : null;
 }
 function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; tuner: TunerData | null } {
@@ -95,7 +95,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const activeAudioMsRef = useRef(0);
   const modulationFramesRef = useRef<Array<{ at: number; chroma: number[] }>>([]);
   const lastModulationEvaluationAtRef = useRef(0);
-  const modulationCandidateRef = useRef<{ id: string; since: number; key: KeyDetectionResult } | null>(null);
+  const modulationCandidateRef = useRef<{ id: string; since: number; key: TonalKey } | null>(null);
   const currentKeyRef = useRef<KeyDetectionResult | null>(null);
   const autoFinalizeTriggeredRef = useRef(false);
   const finalizeCallbackRef = useRef<() => void>(() => undefined);

@@ -90,7 +90,7 @@ export function calculateHpcp(samples:Float32Array,sampleRate:number,fftSize=819
  const total=hpcp.reduce((sum,value)=>sum+value,0);
  return total>1e-12?hpcp.map(value=>value/total):hpcp;
 }
-export const calculateChroma = calculateHpcp;export const calculateChroma = calculateHpcp;
+export const calculateChroma = calculateHpcp;
 
 function scoreKey(chroma:number[],tonic:number,mode:"major"|"minor",profileType:KeyProfileType=DEFAULT_KEY_PROFILE):number{
  const profile=KEY_PROFILES[profileType][mode];
