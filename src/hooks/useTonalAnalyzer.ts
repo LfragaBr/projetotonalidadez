@@ -193,7 +193,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
         accumulatedActiveMsRef.current += frameDeltaMs;
         activeAudioMsRef.current += frameDeltaMs;
       }
-      if (accumulatedActiveMsRef.current >= targetLockSecondsRef.current * 1000 && !autoFinalizeTriggeredRef.current) {
+      if (!currentKeyRef.current && accumulatedActiveMsRef.current >= targetLockSecondsRef.current * 1000 && !autoFinalizeTriggeredRef.current) {
         finalizeCallbackRef.current();
       }
       setCalibrationPhase(analysis.phase);
@@ -443,8 +443,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     if (!TARGET_LOCK_OPTIONS.includes(seconds)) return;
     targetLockSecondsRef.current = seconds;
     setTargetLockSecondsState(seconds);
-    accumulatedActiveMsRef.current = 0;
-    autoFinalizeTriggeredRef.current = false;
+    if (!currentKeyRef.current) {
+      accumulatedActiveMsRef.current = 0;
+      autoFinalizeTriggeredRef.current = false;
+    }
   }, []);
 
   const setNoiseGateDb = useCallback((db: number): void => {
