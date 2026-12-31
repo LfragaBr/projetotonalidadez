@@ -22,7 +22,7 @@ describe("audio engine primitives", () => {
   });
   it("labels a single pitch as a note, not a seventh chord", () => { const chroma=Array(12).fill(0); chroma[0]=1; expect(estimateChord(chroma)).toBe("Nota: C"); });
   it("holds the noise gate open for 800 ms after a note decays", () => { const engine=new TonalidadezAudioEngine("instrumental"); const tone=new Float32Array(2048); for(let i=0;i<tone.length;i++)tone[i]=0.2*Math.sin(2*Math.PI*220*i/48000); expect(engine.analyze(tone,48000,-50,1000).gated).toBe(false); const silence=new Float32Array(2048); expect(engine.analyze(silence,48000,-50,1500).gated).toBe(false); expect(engine.analyze(silence,48000,-50,1901).gated).toBe(true); });
-  it("counts only valid active audio toward the silent 90-second calibration", () => {
+  it("does not finalize internally before the user-selected lock time", () => {
     const engine = new TonalidadezAudioEngine("instrumental");
     const tone = new Float32Array(2048);
     for (let i = 0; i < tone.length; i++) tone[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / 48000);
@@ -33,7 +33,7 @@ describe("audio engine primitives", () => {
     }
     const silence = new Float32Array(2048);
     expect(engine.analyze(silence, 48000, -50, 200000, 10).phase).toBe("listening");
-    expect(engine.analyze(tone, 48000, -50, 200001, 0.25).phase).toBe("final");
+    expect(engine.analyze(tone, 48000, -50, 200001, 0.25).phase).toBe("listening");
   });
 
   it("resolve universal relative-major ties for all twelve pitch classes", () => {
@@ -97,13 +97,20 @@ describe("audio engine primitives", () => {
   });
 
   it("exposes the TypeScript HPCP industry configuration", () => {
-    expect(HPCP_CONFIG).toEqual({ harmonics: 4, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: 440 });
+    expect(HPCP_CONFIG).toEqual({ harmonics: 5, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: 440, spectralNoiseFloor: 0.015, harmonicSuppressionCents: 32 });
     const sampleRate=48000,signal=new Float32Array(8192);
     for(let i=0;i<signal.length;i++)signal[i]=0.4*Math.sin(2*Math.PI*440*i/sampleRate);
     const profile=calculateHpcp(signal,sampleRate);
     expect(profile).toHaveLength(12);
     expect(profile.reduce((sum,value)=>sum+value,0)).toBeCloseTo(1,5);
     expect(profile[9]).toBeGreaterThan(profile[0]);
+  });
+
+  it("attenuates harmonics of a strong fundamental in the HPCP", () => {
+    const sr = 48000, data = new Float32Array(8192);
+    for (let i = 0; i < data.length; i++) data[i] = 0.35 * Math.sin(2 * Math.PI * 110 * i / sr) + 0.9 * Math.sin(2 * Math.PI * 220 * i / sr) + 0.55 * Math.sin(2 * Math.PI * 330 * i / sr) + 0.35 * Math.sin(2 * Math.PI * 440 * i / sr);
+    const profile = calculateHpcp(data, sr);
+    expect(profile[9]).toBeGreaterThan(profile[2]);
   });
 
   it("detects a 440 Hz sine", () => {

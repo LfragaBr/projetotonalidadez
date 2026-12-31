@@ -29,44 +29,69 @@ function hann(n:number):number[]{return Array.from({length:n},(_,i)=>0.5*(1-Math
 export function fft(real:number[],imag:number[]):void{const n=real.length;if(n!==imag.length||(n&(n-1))!==0)throw new Error("FFT size must be a matching power of two");for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){[real[i],real[j]]=[real[j],real[i]];[imag[i],imag[j]]=[imag[j],imag[i]]}}for(let len=2;len<=n;len<<=1){const angle=-2*Math.PI/len,wr0=Math.cos(angle),wi0=Math.sin(angle);for(let i=0;i<n;i+=len){let wr=1,wi=0;for(let j=0;j<len/2;j++){const u=i+j,v=u+len/2,tr=real[v]*wr-imag[v]*wi,ti=real[v]*wi+imag[v]*wr;real[v]=real[u]-tr;imag[v]=imag[u]-ti;real[u]+=tr;imag[u]+=ti;const next=wr*wr0-wi*wi0;wi=wr*wi0+wi0*0+wr0*wi;wr=next}}}}
 function filterOnePole(input:Float32Array,sampleRate:number,cutoff:number,highpass:boolean):Float32Array{if(!Number.isFinite(sampleRate)||sampleRate<=0||cutoff<=0)return new Float32Array(input);const out=new Float32Array(input.length),rc=1/(2*Math.PI*cutoff),dt=1/sampleRate,alpha=highpass?rc/(rc+dt):dt/(rc+dt);let px=0,py=0;for(let i=0;i<input.length;i++){const x=input[i],y=highpass?alpha*(py+x-px):py+alpha*(x-py);out[i]=Number.isFinite(y)?y:0;px=x;py=y}return out}
 export function vocalBandpass(input:Float32Array,sampleRate:number):Float32Array{return filterOnePole(filterOnePole(input,sampleRate,80,true),sampleRate,Math.min(1200,sampleRate*0.4),false)}
-export const HPCP_CONFIG = { harmonics: 4, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: REFERENCE_A4_HZ } as const;
+export const HPCP_CONFIG = { harmonics: 5, minFrequencyHz: 40, maxFrequencyHz: 4000, referenceFrequencyHz: REFERENCE_A4_HZ, spectralNoiseFloor: 0.015, harmonicSuppressionCents: 32 } as const;
 
-/** TypeScript HPCP: peak interpolation, harmonic folding (1..4) and cosine detuning weighting. */
+/** HPCP com piso espectral relativo, supressão de parciais explicáveis por f0 e folding harmônico. */
 export function calculateHpcp(samples:Float32Array,sampleRate:number,fftSize=8192):number[]{
  if(samples.length<256||!Number.isFinite(sampleRate)||sampleRate<=0)return Array(12).fill(0);
- const size=Math.min(fftSize,2**Math.floor(Math.log2(samples.length)));if(size<256)return Array(12).fill(0);
+ const size=Math.min(fftSize,2**Math.floor(Math.log2(samples.length)));
+ if(size<256)return Array(12).fill(0);
  const window=hann(size),real=Array(size).fill(0),imag=Array(size).fill(0),offset=Math.max(0,Math.floor((samples.length-size)/2));
  for(let i=0;i<size;i++)real[i]=samples[offset+i]*window[i];
  fft(real,imag);
  const magnitude=Array(size/2).fill(0) as number[],binHz=sampleRate/size;
- for(let k=1;k<size/2;k++)magnitude[k]=Math.hypot(real[k],imag[k]);
- const hpcp=Array(12).fill(0) as number[];
+ let framePeak=0;
+ for(let k=1;k<size/2;k++){magnitude[k]=Math.hypot(real[k],imag[k]);if(magnitude[k]>framePeak)framePeak=magnitude[k]}
+ if(framePeak<=1e-12)return Array(12).fill(0);
+ const noiseFloor=framePeak*HPCP_CONFIG.spectralNoiseFloor;
+ const peaks:Array<{hz:number; magnitude:number}>=[];
  for(let k=2;k<size/2-1;k++){
+  const centerMagnitude=magnitude[k];
+  if(centerMagnitude<noiseFloor||centerMagnitude<magnitude[k-1]||centerMagnitude<magnitude[k+1])continue;
   const hz=k*binHz;
   if(hz<HPCP_CONFIG.minFrequencyHz||hz>Math.min(HPCP_CONFIG.maxFrequencyHz,sampleRate/2))continue;
-  if(magnitude[k]<magnitude[k-1]||magnitude[k]<magnitude[k+1])continue;
-  const left=Math.log(Math.max(1e-12,magnitude[k-1])),center=Math.log(Math.max(1e-12,magnitude[k])),right=Math.log(Math.max(1e-12,magnitude[k+1]));
+  const left=Math.log(Math.max(1e-12,magnitude[k-1])),center=Math.log(Math.max(1e-12,centerMagnitude)),right=Math.log(Math.max(1e-12,magnitude[k+1]));
   const denominator=left-2*center+right;
   const offsetBin=Math.abs(denominator)>1e-12?Math.max(-0.5,Math.min(0.5,0.5*(left-right)/denominator)):0;
-  const peakHz=(k+offsetBin)*binHz;
+  peaks.push({hz:(k+offsetBin)*binHz,magnitude:centerMagnitude});
+ }
+ const hpcp=Array(12).fill(0) as number[];
+ for(const peak of peaks){
+  let attenuation=1;
+  for(const fundamental of peaks){
+   if(fundamental.hz>=peak.hz)continue;
+   const ratio=peak.hz/fundamental.hz,nearestHarmonic=Math.round(ratio);
+   if(nearestHarmonic<2||nearestHarmonic>5)continue;
+   const cents=Math.abs(1200*Math.log2(ratio/nearestHarmonic));
+   if(cents>HPCP_CONFIG.harmonicSuppressionCents)continue;
+   const support=fundamental.magnitude/Math.max(peak.magnitude,1e-12);
+   if(support>=0.08)attenuation=Math.min(attenuation,support>=0.5?0.12:0.28);
+  }
+  const cleanedMagnitude=peak.magnitude*attenuation;
+  if(cleanedMagnitude<noiseFloor*0.5)continue;
   for(let harmonic=1;harmonic<=HPCP_CONFIG.harmonics;harmonic++){
-   const fundamental=peakHz/harmonic;
-   if(fundamental<HPCP_CONFIG.minFrequencyHz||fundamental>HPCP_CONFIG.maxFrequencyHz)continue;
-   const midi=69+12*Math.log2(fundamental/HPCP_CONFIG.referenceFrequencyHz),nearest=Math.round(midi);
+   const fundamentalHz=peak.hz/harmonic;
+   if(fundamentalHz<HPCP_CONFIG.minFrequencyHz||fundamentalHz>HPCP_CONFIG.maxFrequencyHz)continue;
+   const midi=69+12*Math.log2(fundamentalHz/REFERENCE_A4_HZ),nearest=Math.round(midi);
    const cents=Math.abs(midi-nearest)*100;
    const tuningWeight=Math.max(0,Math.cos(Math.PI*cents/100));
    const pc=((nearest%12)+12)%12;
-   hpcp[pc]+=magnitude[k]*tuningWeight/Math.pow(harmonic,0.8);
+   hpcp[pc]+=cleanedMagnitude*tuningWeight/Math.pow(harmonic,0.8);
   }
  }
  const total=hpcp.reduce((sum,value)=>sum+value,0);
  return total>1e-12?hpcp.map(value=>value/total):hpcp;
 }
-export const calculateChroma = calculateHpcp;
+export const calculateChroma = calculateHpcp;export const calculateChroma = calculateHpcp;
 
 function scoreKey(chroma:number[],tonic:number,mode:"major"|"minor",profileType:KeyProfileType=DEFAULT_KEY_PROFILE):number{
  const profile=KEY_PROFILES[profileType][mode];
  return pearson(profile.map((_,i)=>chroma[(i+tonic)%12]),profile);
+}
+export function scoreKeyForTonic(chroma:number[],tonic:string,mode:"major"|"minor"):number{
+ const index=NOTE_NAMES.indexOf(tonic);
+ if(chroma.length!==12||index<0||chroma.some(value=>!Number.isFinite(value)))return -1;
+ return scoreKey(chroma,index,mode);
 }
 export function estimateKey(chroma:number[],profileType:KeyProfileType=DEFAULT_KEY_PROFILE):TonalKey|null{
  if(chroma.length!==12||chroma.some(v=>!Number.isFinite(v))||chroma.every(v=>v<=0))return null;
@@ -173,9 +198,9 @@ export class TonalidadezAudioEngine{
  private hpcpAccumulator=Array(12).fill(0) as number[];
  private hpcpAccumulatedSeconds=0;
  private chordFrames:Array<{at:number;chroma:number[]}>=[];
+ private smoothedChroma=Array(12).fill(0) as number[];
  private stableKey:TonalKey|null=null;
  private challenger:{id:string;since:number;key:TonalKey}|null=null;
- private stabilizerWindowMs=5000;
  private lastSignalAt=0;
  private activeAudioSeconds=0;
  private finalizedKey:TonalKey|null=null;
@@ -185,26 +210,37 @@ export class TonalidadezAudioEngine{
  private chordRootSequence:number[]=[];
  private lastSequenceChordAt=0;
  constructor(public mode:AnalysisMode="hybrid"){}
- setStabilizerWindow(milliseconds:number):void{this.stabilizerWindowMs=Math.max(500,milliseconds)}
  analyze(input:Float32Array,sampleRate:number,noiseGateDb=DEFAULT_NOISE_GATE_DB,now=Date.now(),deltaSeconds=1/24):AudioAnalysis{
   let energy=0;for(let i=0;i<input.length;i++)energy+=input[i]*input[i];
   const rms=Math.sqrt(energy/Math.max(1,input.length)),db=20*Math.log10(Math.max(rms,1e-8)),aboveGate=db>=noiseGateDb;
   const activeDelta=Math.max(0,Math.min(0.25,deltaSeconds));
   if(aboveGate){this.lastSignalAt=now;this.activeAudioSeconds+=activeDelta}
   const gated=!aboveGate&&now-this.lastSignalAt>800;
-  if(gated)return{rms,db,chroma:Array(12).fill(0),key:this.finalizedKey,pitch:null,chord:this.smoothedChord(now),gated:true,phase:this.finalizedKey?"final":"listening"};
-  const vocal=this.mode==="instrumental"?null:vocalBandpass(input,sampleRate),inst=calculateChroma(input,sampleRate),voc=vocal?calculateChroma(vocal,sampleRate):null,chroma=this.mode==="hybrid"&&voc?inst.map((v,i)=>(v+voc[i])/2):this.mode==="vocal"&&voc?voc:inst;
-  const total=chroma.reduce((sum,v)=>sum+v,0);
+  if(gated){
+   const decay=Math.exp(-activeDelta/0.45);
+   this.smoothedChroma=this.smoothedChroma.map(value=>value*decay);
+   return{rms,db,chroma:this.smoothedChroma.slice(),key:this.finalizedKey,pitch:null,chord:this.smoothedChord(now),gated:true,phase:this.finalizedKey?"final":"listening"};
+  }
+  const vocal=this.mode==="instrumental"?null:vocalBandpass(input,sampleRate),inst=calculateChroma(input,sampleRate),voc=vocal?calculateChroma(vocal,sampleRate):null,instant=this.mode==="hybrid"&&voc?inst.map((v,i)=>(v+voc[i])/2):this.mode==="vocal"&&voc?voc:inst;
+  const total=instant.reduce((sum,v)=>sum+v,0);
+  if(aboveGate&&total>1e-12){
+   const alpha=1-Math.exp(-activeDelta/0.22);
+   for(let i=0;i<12;i++)this.smoothedChroma[i]+=alpha*(instant[i]-this.smoothedChroma[i]);
+  }else{
+   const decay=Math.exp(-activeDelta/0.45);
+   this.smoothedChroma=this.smoothedChroma.map(value=>value*decay);
+  }
+  const chroma=this.smoothedChroma.slice();
   if(total>1e-12&&aboveGate){for(let i=0;i<12;i++)this.hpcpAccumulator[i]+=chroma[i]*activeDelta;this.hpcpAccumulatedSeconds+=activeDelta;}
   this.chordFrames.push({at:now,chroma});this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);
   const chord=this.smoothedChord(now);
   if(aboveGate&&chord&&!chord.startsWith("Nota:")&&now-this.lastSequenceChordAt>=180){
    if(chord!==this.previousSequenceChord){this.chordCounts.set(chord,(this.chordCounts.get(chord)??0)+1);const rootMatch=/^(C#|D#|F#|G#|A#|C|D|E|F|G|A|B)/.exec(chord);if(rootMatch)this.chordRootSequence.push(NOTE_NAMES.indexOf(rootMatch[1]));if(this.chordRootSequence.length>128)this.chordRootSequence.shift();if(this.previousSequenceChord){const edge=this.previousSequenceChord+" -> "+chord;this.chordTransitions.set(edge,(this.chordTransitions.get(edge)??0)+1)}this.previousSequenceChord=chord;this.lastSequenceChordAt=now}
   }
-  if(!this.finalizedKey&&this.activeAudioSeconds>=90)this.finalize();
   return{rms,db,chroma,key:this.finalizedKey,pitch:null,chord,gated:false,phase:this.finalizedKey?"final":"listening"};
  }
  private finalize():TonalKey|null{
+  if(this.finalizedKey)return this.finalizedKey;
   const averagedHpcp=this.hpcpAccumulator.map(v=>v/Math.max(this.hpcpAccumulatedSeconds,1e-9));
   const total=averagedHpcp.reduce((sum,v)=>sum+v,0);if(total<=1e-12)return null;
   const combined=averagedHpcp.map(v=>v/total),chordEvidence=Array(12).fill(0) as number[];
@@ -233,5 +269,5 @@ export class TonalidadezAudioEngine{
  }
  finalizeNow():TonalKey|null{return this.finalize()}
  private smoothedChord(now:number):string|null{this.chordFrames=this.chordFrames.filter(frame=>now-frame.at<=400);if(!this.chordFrames.length)return null;const avg=Array(12).fill(0) as number[];for(const frame of this.chordFrames)for(let i=0;i<12;i++)avg[i]+=frame.chroma[i]/this.chordFrames.length;return estimateChord(avg)}
- reset():void{this.hpcpAccumulator.fill(0);this.hpcpAccumulatedSeconds=0;this.chordFrames=[];this.stableKey=null;this.challenger=null;this.lastSignalAt=0;this.activeAudioSeconds=0;this.finalizedKey=null;this.chordCounts.clear();this.chordTransitions.clear();this.previousSequenceChord=null;this.chordRootSequence=[];this.lastSequenceChordAt=0}
+ reset():void{this.hpcpAccumulator.fill(0);this.hpcpAccumulatedSeconds=0;this.chordFrames=[];this.smoothedChroma.fill(0);this.stableKey=null;this.challenger=null;this.lastSignalAt=0;this.activeAudioSeconds=0;this.finalizedKey=null;this.chordCounts.clear();this.chordTransitions.clear();this.previousSequenceChord=null;this.chordRootSequence=[];this.lastSequenceChordAt=0}
 }
