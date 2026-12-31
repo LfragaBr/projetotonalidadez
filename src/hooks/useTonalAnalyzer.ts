@@ -188,7 +188,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const frameDeltaMs = lastFrameTimeRef.current > 0 ? Math.max(0, Math.min(250, time - lastFrameTimeRef.current)) : interval;
       lastFrameTimeRef.current = time;
       const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000);
-      if (!analysis.gated) {
+      const activeAudio = analysis.db >= noiseGateRef.current;
+      if (activeAudio) {
         accumulatedActiveMsRef.current += frameDeltaMs;
         activeAudioMsRef.current += frameDeltaMs;
       }
@@ -209,7 +210,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       if (!currentKeyRef.current && analysis.phase === "final" && candidate) {
         finalizeCallbackRef.current();
       }
-      if (!currentKeyRef.current || lockedRef.current || analysis.gated) {
+      if (!currentKeyRef.current || lockedRef.current || !activeAudio) {
         if (lockedRef.current && lockedKeyRef.current) setCurrentKey(lockedKeyRef.current);
         modulationCandidateRef.current = null;
         return;
