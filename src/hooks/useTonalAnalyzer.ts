@@ -10,8 +10,7 @@ import type {
   KeyDetectionResult,
   ListeningMode,
   ModulationEvent,
-  TonalAnalyzerState,
-  TunerData
+  TonalAnalyzerState
 } from "@/types/music";
 
 const MIN_MODULATION_CONFIDENCE = 0.2;
@@ -65,7 +64,6 @@ export interface UseTonalAnalyzerOptions {
 }
 export interface TonalAnalyzerController extends TonalAnalyzerState {
   startMicrophone: () => Promise<void>;
-  suppressMicrophoneCapture: (durationMs?: number) => void;
   connectAudioElement: (element: HTMLAudioElement, sourceType?: "url" | "file") => Promise<void>;
   connectMediaStream: (stream: MediaStream) => Promise<void>;
   stop: () => void;
@@ -97,14 +95,8 @@ function errorMessage(error: unknown): string {
 function keyIdentity(key: Pick<KeyDetectionResult, "tonic" | "mode"> | null): string | null {
   return key ? `${key.tonic}:${key.mode}` : null;
 }
-function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; tuner: TunerData | null } {
-  const key = result.key ? { ...result.key, detectedAt: Date.now() } : null;
-  const tuner = result.pitch ? {
-    ...result.pitch,
-    cents: Math.max(-50, Math.min(50, result.pitch.cents)),
-    inTune: Math.abs(result.pitch.cents) <= 5
-  } : null;
-  return { key, tuner };
+function mapAnalysis(result: AudioAnalysis): KeyDetectionResult | null {
+  return result.key ? { ...result.key, detectedAt: Date.now() } : null;
 }
 
 export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAnalyzerController {
@@ -117,7 +109,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const streamRef = useRef<MediaStream | null>(null);
   const gainRef = useRef<GainNode | null>(null);
   const frameRef = useRef<number | null>(null);
-  const suppressMicrophoneUntilRef = useRef(0);
   const lastFrameRef = useRef(0);
   const accumulatedActiveMsRef = useRef(0);
   const targetLockSecondsRef = useRef<TargetLockSeconds>(90);
@@ -147,7 +138,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [isRunning, setIsRunning] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [currentKey, setCurrentKey] = useState<KeyDetectionResult | null>(null);
-  const [tuner, setTuner] = useState<TunerData | null>(null);
   const [levels, setLevels] = useState({ rms: 0, db: -100 });
   const [chroma, setChroma] = useState<number[]>(Array(12).fill(0));
   const [spectrum, setSpectrum] = useState<number[]>([]);
@@ -207,13 +197,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       if (time - lastFrameRef.current < interval) return;
       lastFrameRef.current = time;
       if (context.state !== "running") { setSignalGated(true); return; }
-      if (type === "microphone" && time < suppressMicrophoneUntilRef.current) {
-        pitchDetectorRef.current?.reset();
-        setTuner(null);
-        setSignalGated(true);
-        setLevels({ rms: 0, db: -100 });
-        return;
-      }
       analyser.getFloatTimeDomainData(buffer);
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
@@ -235,11 +218,9 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       analyser.getByteFrequencyData(frequencyBuffer);
       setSpectrum(Array.from(frequencyBuffer));
       setCurrentChord(analysis.chord);
-      const mapped = mapAnalysis(analysis);
+      const candidate = mapAnalysis(analysis);
       setLevels({ rms: analysis.rms, db: analysis.db });
       setChroma(analysis.chroma);
-      setTuner(professionalPitch);
-      const candidate = mapped.key;
       if (!currentKeyRef.current && analysis.phase === "final" && candidate) {
         finalizeCallbackRef.current();
       }
@@ -319,13 +300,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     } catch (cause) {
       setError(errorMessage(cause));
     }
-  }, []);
-
-  const suppressMicrophoneCapture = useCallback((durationMs = 1800): void => {
-    if (sourceTypeRef.current !== "microphone") return;
-    const duration = Math.max(0, Math.min(5000, durationMs));
-    suppressMicrophoneUntilRef.current = performance.now() + duration;
-    pitchDetectorRef.current?.reset();
   }, []);
 
   const setSelectedAudioInputId = useCallback((deviceId: string): void => {
@@ -496,7 +470,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     autoFinalizeTriggeredRef.current = false;
     setCurrentKey(null);
     setSignalGated(false);
-    setTuner(null);
     setChroma(Array(12).fill(0));
     setSpectrum([]);
     setCurrentChord(null);
@@ -515,8 +488,8 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
 
   return {
     isRunning, isLocked, listeningMode, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
-    currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
-    startMicrophone, suppressMicrophoneCapture, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
+    currentKey, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
+    startMicrophone, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
     targetLockSeconds, setTargetLockSeconds,
     setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory, resetAnalysis
   };

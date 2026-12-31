@@ -1,7 +1,4 @@
 import { PitchDetector } from "pitchy";
-import { Note } from "tonal";
-import type { TunerData } from "@/types/music";
-import { REFERENCE_A4_HZ } from "./musicTheory";
 
 const BUFFER_SIZE = 8192;
 const MIN_CLARITY = 0.85;
@@ -13,7 +10,7 @@ export class ProfessionalPitchDetector {
 
   reset(): void { this.smoothedLogFrequency = null; }
 
-  detect(samples: Float32Array, sampleRate: number, noiseGateDb = -50): TunerData | null {
+  detect(samples: Float32Array, sampleRate: number, noiseGateDb = -50): { frequency: number; clarity: number } | null {
     if (!(samples instanceof Float32Array) || samples.length < BUFFER_SIZE || !Number.isFinite(sampleRate) || sampleRate <= 0 || sampleRate < 4000) return null;
     let energy = 0;
     const offset = samples.length - BUFFER_SIZE;
@@ -36,13 +33,7 @@ export class ProfessionalPitchDetector {
     this.smoothedLogFrequency = this.smoothedLogFrequency === null ? measured : this.smoothedLogFrequency + alpha * (measured - this.smoothedLogFrequency);
     const smoothed = Math.exp(this.smoothedLogFrequency);
     if (!Number.isFinite(smoothed) || smoothed <= 0) { this.reset(); return null; }
-    const note = Note.fromFreq(smoothed);
-    if (!note) return null;
-    const midi = Note.midi(note);
-    if (midi === null) return null;
-    const cents = 1200 * Math.log2(smoothed / (REFERENCE_A4_HZ * Math.pow(2, (midi - 69) / 12)));
-    if (!Number.isFinite(cents)) return null;
-    return { frequency: smoothed, midi, note, cents: Math.max(-50, Math.min(50, cents)), clarity: safeClarity, inTune: Math.abs(cents) <= 4 };
+    return { frequency: smoothed, clarity: safeClarity };
   }
 }
 
