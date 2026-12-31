@@ -175,7 +175,6 @@ export class TonalidadezAudioEngine{
  private chordFrames:Array<{at:number;chroma:number[]}>=[];
  private stableKey:TonalKey|null=null;
  private challenger:{id:string;since:number;key:TonalKey}|null=null;
- private stabilizerWindowMs=5000;
  private lastSignalAt=0;
  private activeAudioSeconds=0;
  private finalizedKey:TonalKey|null=null;
@@ -185,7 +184,6 @@ export class TonalidadezAudioEngine{
  private chordRootSequence:number[]=[];
  private lastSequenceChordAt=0;
  constructor(public mode:AnalysisMode="hybrid"){}
- setStabilizerWindow(milliseconds:number):void{this.stabilizerWindowMs=Math.max(500,milliseconds)}
  analyze(input:Float32Array,sampleRate:number,noiseGateDb=DEFAULT_NOISE_GATE_DB,now=Date.now(),deltaSeconds=1/24):AudioAnalysis{
   let energy=0;for(let i=0;i<input.length;i++)energy+=input[i]*input[i];
   const rms=Math.sqrt(energy/Math.max(1,input.length)),db=20*Math.log10(Math.max(rms,1e-8)),aboveGate=db>=noiseGateDb;

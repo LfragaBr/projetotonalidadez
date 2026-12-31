@@ -1,7 +1,6 @@
 export type ListeningMode = "instrumental" | "vocal" | "hybrid";
 export type NotationSystem = "american" | "latin";
 export type AudioSourceType = "microphone" | "url" | "file";
-export type StabilizerPreset = "2s" | "5s" | "10s";
 export type MusicalMode = "major" | "naturalMinor" | "harmonicMinor";
 
 export interface KeyDetectionResult {
@@ -70,7 +69,6 @@ export interface TonalAnalyzerState {
   isRunning: boolean;
   isLocked: boolean;
   listeningMode: ListeningMode;
-  stabilizerPreset: StabilizerPreset;
   microphoneGain: number;
   noiseGateDb: number;
   signalGated: boolean;

@@ -9,12 +9,11 @@ import type {
   KeyDetectionResult,
   ListeningMode,
   ModulationEvent,
-  StabilizerPreset,
   TonalAnalyzerState,
   TunerData
 } from "@/types/music";
 
-const PRESET_MS: Record<StabilizerPreset, number> = { "2s": 2000, "5s": 5000, "10s": 10000 };
+const INTERNAL_STABILITY_WINDOW_MS = 5000;
 const MIN_MODULATION_CONFIDENCE = 0.2;
 const STABILITY_CONFIRM_MS = 1200;
 const MAX_TIMELINE_EVENTS = 100;
@@ -26,7 +25,6 @@ const ELEMENT_SOURCES = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNod
 export interface UseTonalAnalyzerOptions {
   targetFps?: number;
   initialMode?: ListeningMode;
-  initialPreset?: StabilizerPreset;
   onModulation?: (event: ModulationEvent) => void;
 }
 export interface TonalAnalyzerController extends TonalAnalyzerState {
@@ -36,7 +34,6 @@ export interface TonalAnalyzerController extends TonalAnalyzerState {
   connectMediaStream: (stream: MediaStream) => Promise<void>;
   stop: () => void;
   setListeningMode: (mode: ListeningMode) => void;
-  setStabilizerPreset: (preset: StabilizerPreset) => void;
   setMicrophoneGain: (gain: number) => void;
   setNoiseGateDb: (db: number) => void;
   refreshAudioInputDevices: () => Promise<void>;
@@ -74,7 +71,7 @@ function mapAnalysis(result: AudioAnalysis): { key: KeyDetectionResult | null; t
 }
 
 export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAnalyzerController {
-  const { targetFps = 24, initialMode = "hybrid", initialPreset = "5s", onModulation } = options;
+  const { targetFps = 24, initialMode = "hybrid", onModulation } = options;
   const engineRef = useRef<TonalidadezAudioEngine | null>(null);
   const pitchDetectorRef = useRef<ProfessionalPitchDetector | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
@@ -99,7 +96,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const historyRef = useRef<Array<{ key: string; at: number }>>([]);
   const callbackRef = useRef(onModulation);
   const [listeningMode, setListeningModeState] = useState<ListeningMode>(initialMode);
-  const [stabilizerPreset, setStabilizerPresetState] = useState<StabilizerPreset>(initialPreset);
   const [microphoneGain, setMicrophoneGainState] = useState(1);
   const [noiseGateDb, setNoiseGateDbState] = useState(-50);
   const [signalGated, setSignalGated] = useState(false);
@@ -122,7 +118,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [sourceType, setSourceType] = useState<AudioSourceType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const modeRef = useRef<ListeningMode>(initialMode);
-  const presetRef = useRef<StabilizerPreset>(initialPreset);
   const lockedRef = useRef(false);
   const isRunningRef = useRef(false);
   const sourceTypeRef = useRef<AudioSourceType | null>(null);
@@ -130,7 +125,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
 
   callbackRef.current = onModulation;
   modeRef.current = listeningMode;
-  presetRef.current = stabilizerPreset;
   lockedRef.current = isLocked;
   isRunningRef.current = isRunning;
   sourceTypeRef.current = sourceType;
@@ -184,7 +178,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       analyser.getFloatTimeDomainData(buffer);
       const engine = engineRef.current ?? (engineRef.current = new TonalidadezAudioEngine(toEngineMode(listeningMode)));
       engine.mode = toEngineMode(modeRef.current);
-      engine.setStabilizerWindow(PRESET_MS[presetRef.current]);
       const frameDeltaMs = lastFrameTimeRef.current > 0 ? Math.max(0, Math.min(250, time - lastFrameTimeRef.current)) : interval;
       lastFrameTimeRef.current = time;
       lastAnalysisFrameRef.current = time;
@@ -213,7 +206,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
         return;
       }
       const now = Date.now();
-      const history = historyRef.current.filter(item => now - item.at <= PRESET_MS[presetRef.current]);
+      const history = historyRef.current.filter(item => now - item.at <= INTERNAL_STABILITY_WINDOW_MS);
       history.push({ key: id ?? "", at: now });
       historyRef.current = history;
       const counts = new Map<string, number>();
@@ -414,11 +407,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     setListeningModeState(mode);
     if (engineRef.current) engineRef.current.mode = toEngineMode(mode);
   }, []);
-  const setStabilizerPreset = useCallback((preset: StabilizerPreset): void => {
-    setStabilizerPresetState(preset);
-    historyRef.current = [];
-    candidateRef.current = null;
-  }, []);
   const setTargetLockSeconds = useCallback((seconds: TargetLockSeconds): void => {
     if (!TARGET_LOCK_OPTIONS.includes(seconds)) return;
     targetLockSecondsRef.current = seconds;
@@ -483,10 +471,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   }, []);
 
   return {
-    isRunning, isLocked, listeningMode, stabilizerPreset, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
+    isRunning, isLocked, listeningMode, microphoneGain, noiseGateDb, signalGated, audioInputDevices, selectedAudioInputId,
     currentKey, tuner, levels, chroma, spectrum, currentChord, modulationTimeline, sourceType, error,
     startMicrophone, suppressMicrophoneCapture, connectAudioElement, connectMediaStream, stop, setListeningMode, calibrationPhase, finalizeNow,
     targetLockSeconds, setTargetLockSeconds,
-    setStabilizerPreset, setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
+    setMicrophoneGain, setNoiseGateDb, refreshAudioInputDevices, setSelectedAudioInputId, toggleLockKey, resetHistory
   };
 }
