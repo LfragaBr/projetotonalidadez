@@ -4,10 +4,44 @@ import type {
   CircleOfFifthsEntry,
   HarmonicField,
   MusicalMode,
-  NotationSystem
+  NotationSystem,
+  KeyDetectionResult,
+  ModulationEvent
 } from "@/types/music";
 
 export const REFERENCE_A4_HZ = 440;
+
+export function frequencyToMidi(frequencyHz: number): number {
+  if (!Number.isFinite(frequencyHz) || frequencyHz <= 0) throw new RangeError("A frequência deve ser positiva e finita.");
+  const midi = 69 + 12 * Math.log2(frequencyHz / REFERENCE_A4_HZ);
+  if (!Number.isFinite(midi)) throw new RangeError("A frequência está fora do intervalo MIDI representável.");
+  return midi;
+}
+
+export function midiToFrequency(midi: number): number {
+  if (!Number.isFinite(midi)) throw new RangeError("O MIDI deve ser finito.");
+  const frequency = REFERENCE_A4_HZ * Math.pow(2, (midi - 69) / 12);
+  if (!Number.isFinite(frequency) || frequency <= 0) throw new RangeError("A frequência calculada está fora do intervalo numérico.");
+  return frequency;
+}
+
+export function createModulationEvent(
+  from: KeyDetectionResult | null,
+  to: KeyDetectionResult,
+  timestamp: number,
+  elapsedMs: number
+): ModulationEvent {
+  const safeTimestamp = Number.isFinite(timestamp) && timestamp >= 0 ? timestamp : Date.now();
+  const safeElapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
+  return {
+    id: `${from ? from.tonic + "-" + from.mode : "initial"}-${to.tonic}-${safeTimestamp}`,
+    from,
+    to,
+    timestamp: safeTimestamp,
+    elapsedMs: safeElapsed,
+    confidence: Number.isFinite(to.confidence) ? Math.max(0, Math.min(1, to.confidence)) : 0
+  };
+}
 
 const CHROMATIC = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
 const LATIN = ["Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"] as const;
@@ -30,6 +64,7 @@ const SIGNATURE_COUNTS: Record<string, number> = {
 };
 
 function normalizeNote(note: string): string {
+  if (typeof note !== "string" || !note.trim()) throw new RangeError("Nota musical inválida.");
   const cleaned = note.trim().replace(/♯/g, "#").replace(/♭/g, "b");
   const upper = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
   const latin = LATIN_TO_AMERICAN[upper.toLocaleUpperCase("pt-BR")];

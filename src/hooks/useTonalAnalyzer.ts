@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TonalidadezAudioEngine, estimateKey, scoreKeyForTonic, type AnalysisMode, type AudioAnalysis, type TonalKey } from "@/lib/audioEngine";
 import { ProfessionalPitchDetector } from "@/lib/pitchDetector";
-import { isRelativeMajorMinorPair, noteToPitchClass } from "@/lib/musicTheory";
+import { createModulationEvent, isRelativeMajorMinorPair, noteToPitchClass } from "@/lib/musicTheory";
 import type {
   AudioInputDevice,
   AudioSourceType,
@@ -24,6 +24,39 @@ const TARGET_LOCK_OPTIONS = [15, 30, 60, 90, 120] as const;
 export type TargetLockSeconds = typeof TARGET_LOCK_OPTIONS[number];
 const TARGET_LOCK_STORAGE_KEY = "tonalidadez-target-lock-seconds";
 const ELEMENT_SOURCES = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
+
+interface AnalysisGraph {
+  analyser: AnalyserNode;
+  gain: GainNode;
+  filters: BiquadFilterNode[];
+}
+function createAnalysisGraph(context: AudioContext, source: AudioNode, gainValue: number, monitorOutput = false): AnalysisGraph {
+  const nyquist = context.sampleRate / 2;
+  const makeFilter = (type: BiquadFilterType, frequency: number, q: number): BiquadFilterNode => {
+    const node = context.createBiquadFilter();
+    node.type = type;
+    node.frequency.value = Math.max(1, Math.min(frequency, nyquist * 0.95));
+    node.Q.value = q;
+    return node;
+  };
+  const highpass = makeFilter("highpass", 65, 0.7);
+  const notch60 = makeFilter("notch", 60, 15);
+  const notch120 = makeFilter("notch", 120, 15);
+  const lowpass = makeFilter("lowpass", 4200, 0.7);
+  const gain = context.createGain();
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 8192;
+  analyser.smoothingTimeConstant = 0;
+  gain.gain.value = Number.isFinite(gainValue) ? Math.max(0, Math.min(4, gainValue)) : 1;
+  source.connect(highpass);
+  highpass.connect(notch60);
+  notch60.connect(notch120);
+  notch120.connect(lowpass);
+  lowpass.connect(gain);
+  gain.connect(analyser);
+  if (monitorOutput) analyser.connect(context.destination);
+  return { analyser, gain, filters: [highpass, notch60, notch120, lowpass] };
+}
 
 export interface UseTonalAnalyzerOptions {
   targetFps?: number;
@@ -107,8 +140,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
   const [signalGated, setSignalGated] = useState(false);
   const [calibrationPhase, setCalibrationPhase] = useState<"listening" | "final">("listening");
   const noiseGateRef = useRef(-50);
-  const highpassRef = useRef<BiquadFilterNode | null>(null);
-  const lowpassRef = useRef<BiquadFilterNode | null>(null);
+  const filterNodesRef = useRef<BiquadFilterNode[]>([]);
   const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputIdState] = useState("");
   const selectedInputRef = useRef("");
@@ -151,12 +183,11 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     streamRef.current = null;
     try { sourceRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
     try { gainRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
-    try { highpassRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
-    try { lowpassRef.current?.disconnect(); } catch { /* node may already be disconnected */ }
+    filterNodesRef.current.forEach(node => { try { node.disconnect(); } catch { /* node may already be disconnected */ } });
+    filterNodesRef.current = [];
     sourceRef.current = null;
     gainRef.current = null;
-    highpassRef.current = null;
-    lowpassRef.current = null;
+    filterNodesRef.current = [];
     analyserRef.current = null;
     setIsRunning(false);
     setSignalGated(false);
@@ -175,6 +206,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       frameRef.current = requestAnimationFrame(tick);
       if (time - lastFrameRef.current < interval) return;
       lastFrameRef.current = time;
+      if (context.state !== "running") { setSignalGated(true); return; }
       if (type === "microphone" && time < suppressMicrophoneUntilRef.current) {
         pitchDetectorRef.current?.reset();
         setTuner(null);
@@ -187,8 +219,10 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       engine.mode = toEngineMode(modeRef.current);
       const frameDeltaMs = lastFrameTimeRef.current > 0 ? Math.max(0, Math.min(250, time - lastFrameTimeRef.current)) : interval;
       lastFrameTimeRef.current = time;
-      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000);
-      const activeAudio = analysis.db >= noiseGateRef.current;
+      const professionalPitch = (pitchDetectorRef.current ??= new ProfessionalPitchDetector()).detect(buffer, context.sampleRate, noiseGateRef.current);
+      const pitchHint = professionalPitch ? { frequency: professionalPitch.frequency, clarity: professionalPitch.clarity } : null;
+      const analysis = engine.analyze(buffer, context.sampleRate, noiseGateRef.current, Date.now(), frameDeltaMs / 1000, pitchHint);
+      const activeAudio = !analysis.gated && analysis.db >= noiseGateRef.current - 12;
       if (activeAudio) {
         accumulatedActiveMsRef.current += frameDeltaMs;
         activeAudioMsRef.current += frameDeltaMs;
@@ -202,7 +236,6 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       setSpectrum(Array.from(frequencyBuffer));
       setCurrentChord(analysis.chord);
       const mapped = mapAnalysis(analysis);
-      const professionalPitch = (pitchDetectorRef.current ??= new ProfessionalPitchDetector()).detect(buffer, context.sampleRate, noiseGateRef.current);
       setLevels({ rms: analysis.rms, db: analysis.db });
       setChroma(analysis.chroma);
       setTuner(professionalPitch);
@@ -253,14 +286,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       const nextKey: KeyDetectionResult = { ...stable.key, detectedAt: now };
       currentKeyRef.current = nextKey;
       setCurrentKey(nextKey);
-      const event: ModulationEvent = {
-        id: `${stable.id}-${now}`,
-        from: previous,
-        to: nextKey,
-        timestamp: now,
-        elapsedMs: captureStartedAtRef.current === null ? 0 : Math.max(0, now - captureStartedAtRef.current),
-        confidence: nextKey.confidence
-      };
+      const event = createModulationEvent(previous, nextKey, now, captureStartedAtRef.current === null ? 0 : now - captureStartedAtRef.current);
       setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
       callbackRef.current?.(event);
       modulationCandidateRef.current = null;
@@ -317,25 +343,13 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       streamRef.current = stream;
       const context = await ensureContext();
       const source = context.createMediaStreamSource(stream);
-      const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
-      const lowpass = context.createBiquadFilter();
-      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
-      const gain = context.createGain();
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 8192;
-      analyser.smoothingTimeConstant = 0;
-      gain.gain.value = microphoneGain;
       source.channelCount = 2; source.channelCountMode = "max";
-      analyser.channelCount = 1; analyser.channelCountMode = "explicit";
-      source.connect(highpass);
-      highpass.connect(lowpass);
-      lowpass.connect(gain);
-      gain.connect(analyser);
+      const graph = createAnalysisGraph(context, source, microphoneGain);
+      graph.analyser.channelCount = 1; graph.analyser.channelCountMode = "explicit";
       sourceRef.current = source;
-      highpassRef.current = highpass; lowpassRef.current = lowpass;
-      gainRef.current = gain;
-      analyserRef.current = analyser;
+      filterNodesRef.current = graph.filters;
+      gainRef.current = graph.gain;
+      analyserRef.current = graph.analyser;
       startAnalysisLoop("microphone");
     } catch (cause) {
       stop();
@@ -356,24 +370,11 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       } else if (source.context !== context) {
         throw new Error("Este elemento de áudio já está conectado a outro AudioContext. Recarregue o elemento antes de reconectar.");
       }
-      const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
-      const lowpass = context.createBiquadFilter();
-      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
-      const gain = context.createGain();
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 4096;
-      analyser.smoothingTimeConstant = 0;
-      gain.gain.value = microphoneGain;
-      source.connect(highpass);
-      highpass.connect(lowpass);
-      lowpass.connect(gain);
-      gain.connect(analyser);
-      analyser.connect(context.destination);
+      const graph = createAnalysisGraph(context, source, microphoneGain, true);
       sourceRef.current = source;
-      highpassRef.current = highpass; lowpassRef.current = lowpass;
-      gainRef.current = gain;
-      analyserRef.current = analyser;
+      filterNodesRef.current = graph.filters;
+      gainRef.current = graph.gain;
+      analyserRef.current = graph.analyser;
       startAnalysisLoop(type);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -387,18 +388,11 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
       streamRef.current = stream;
       const context = await ensureContext();
       const source = context.createMediaStreamSource(stream);
-      const highpass = context.createBiquadFilter();
-      highpass.type = "highpass"; highpass.frequency.value = 20; highpass.Q.value = 0.707;
-      const lowpass = context.createBiquadFilter();
-      lowpass.type = "lowpass"; lowpass.frequency.value = 4200; lowpass.Q.value = 0.707;
-      const gain = context.createGain();
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 8192;
-      analyser.smoothingTimeConstant = 0;
-      gain.gain.value = microphoneGain;
-      source.connect(highpass); highpass.connect(lowpass); lowpass.connect(gain); gain.connect(analyser);
-      sourceRef.current = source; highpassRef.current = highpass; lowpassRef.current = lowpass;
-      gainRef.current = gain; analyserRef.current = analyser;
+      const graph = createAnalysisGraph(context, source, microphoneGain);
+      sourceRef.current = source;
+      filterNodesRef.current = graph.filters;
+      gainRef.current = graph.gain;
+      analyserRef.current = graph.analyser;
       startAnalysisLoop("url");
       setError(null);
     } catch (cause) {
@@ -480,14 +474,7 @@ export function useTonalAnalyzer(options: UseTonalAnalyzerOptions = {}): TonalAn
     modulationFramesRef.current = [];
     modulationCandidateRef.current = null;
     lastModulationEvaluationAtRef.current = activeAudioMsRef.current;
-    const event: ModulationEvent = {
-      id: `initial-${now}`,
-      from: null,
-      to: initial,
-      timestamp: now,
-      elapsedMs: captureStartedAtRef.current === null ? 0 : Math.max(0, now - captureStartedAtRef.current),
-      confidence: initial.confidence
-    };
+    const event = createModulationEvent(null, initial, now, captureStartedAtRef.current === null ? 0 : now - captureStartedAtRef.current);
     setModulationTimeline(items => [...items, event].slice(-MAX_TIMELINE_EVENTS));
   }, []);
 
